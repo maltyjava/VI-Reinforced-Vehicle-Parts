@@ -1,4 +1,4 @@
-# VI - Reinforced Vehicles: installer
+# VI - Reinforced Vehicle Parts: installer
 # Makes the mod's files from YOUR OWN copy of the game: it takes six small files out of the game's archives, applies the
 # changes in "patches", and puts the results in your launcher's mods folder. The game's own files are never changed.
 param(
@@ -9,7 +9,7 @@ param(
   [switch]$Force       # go on although another mod has the same shop files or its own packs.rpf
 )
 $ErrorActionPreference = 'Stop'
-$Name = 'vi-reinforced-vehicles'
+$Name = 'vi-reinforced-vehicle-parts'
 $Version = '0.11.0'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
@@ -55,7 +55,7 @@ function Convert-File([string]$OldPath, [string]$PatchPath, [string]$NewPath) {
   [IO.File]::WriteAllBytes($NewPath, $new)
 }
 
-Say "VI - Reinforced Vehicles $Version"
+Say "VI - Reinforced Vehicle Parts $Version"
 $Game = Get-Answer $Game 'Game folder (the one with game_scarlett_master.exe)' 'game_scarlett_master.exe'
 $Mods = Get-Answer $Mods "Your launcher's mods folder (the one with ViceHook.dll)" 'ViceHook.dll'
 if (-not $Vicerpf) {
@@ -130,7 +130,7 @@ try {
   Copy-Item -Path (Join-Path $looseNew '*.rpf') -Destination $data -Force
   Copy-Item -Path (Join-Path $Here 'scripts\durability-upgrades\*') -Destination $ScriptDir -Force
   Copy-Item -LiteralPath (Join-Path $Here 'crumple.asi') -Destination $Plugin -Force
-  Set-Content -LiteralPath $Record -Encoding ASCII -Value "VI - Reinforced Vehicles $Version, put here by its installer. Uninstall with: uninstall.bat"
+  Set-Content -LiteralPath $Record -Encoding ASCII -Value "VI - Reinforced Vehicle Parts $Version, put here by its installer. Uninstall with: uninstall.bat"
 } finally { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue }
 Say ''
 Say 'Installed. In the game: any mod shop > Bodywork > Durability.'

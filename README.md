@@ -1,4 +1,4 @@
-# VI - Reinforced Vehicles
+# VI - Reinforced Vehicle Parts
 
 A single-player mod for GTA VI that adds a **Durability** tab to the mod shop (at the end of Bodywork), with six parts
 that make a car tougher in crashes and gunfights. The parts change how the metal behaves in the crash itself: the mod
