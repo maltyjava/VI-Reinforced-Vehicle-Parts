@@ -54,7 +54,12 @@ checks that each file is exactly the expected one before using it. It adds only 
 want ViceHook's menu too, run ViceHook's own installer first.
 
 **LMB:** the released mod loader doesn't work there yet (see the table above), so the installer warns you and doesn't
-download it. **VISE:** ViceHook and VISE in one launcher crash the game, so the installer stops if it finds VISE.
+download it.
+
+**VISE:** the mod can't run on VISE alone. VISE's own `ViceHook.dll` is a stand-in, and the function that this mod's
+plugin needs does nothing there. Next to the real ViceHook it should work since VISE 0.9.9, but this mod has not been
+tested in the game with both yet. The installer explains this and asks before it goes on. It stops if VISE is older. If
+VISE's installer offers to move your mods to `plugins` and put ViceHook aside, answer No.
 
 You can also give the folders yourself, from PowerShell in the unpacked folder:
 
@@ -63,7 +68,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -Game "D:\Games\GTA6" -Mo
 ```
 
 `-Yes` answers yes to the scan and the downloads, `-SearchRoot "D:\Games;E:\"` scans only those folders, and
-`-Vicerpf` names a `vicerpf.exe` you already have.
+`-Vicerpf` names a `vicerpf.exe` you already have. `-Force` skips the checks for VISE and for conflicting mods.
 
 **The game's own files are never changed.** The installer reads six data files from the game, changes copies of them,
 and puts the copies in the mods folder, where the mod loader hands them to the game. It stops without installing
