@@ -22,7 +22,7 @@ them to files it takes from your own copy of the game.
 ## What you need
 
 - GTA VI **1.0.2.1** (the installer checks this) and a launcher that runs it with a mods folder
-- 12 GB of free disk space while installing. About 5 GB stays in use, because the game's `packs.rpf` is rebuilt as a
+- 6 GB of free disk space while installing. About 5 GB stays in use, because the game's `packs.rpf` is rebuilt as a
   copy in your mods folder.
 
 The mod also needs [ViceHook](https://github.com/0x000NULL/vicehook) 0.29.2 or newer and the

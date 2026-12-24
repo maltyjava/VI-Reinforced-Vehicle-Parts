@@ -16,7 +16,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Name = 'vi-reinforced-vehicle-parts'
-$Version = '0.11.2'
+$Version = '0.11.3'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $Files = @(
@@ -232,7 +232,7 @@ if (-not $Uninstall) {
     }
   }
   $free = $null; try { $free = (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Mods)))).AvailableFreeSpace } catch { }
-  if ($null -ne $free -and $free -lt 12GB) { Stop-Here "the drive of the mods folder needs 12 GB free (about 5 GB stays in use)." }
+  if ($null -ne $free -and $free -lt 6GB) { Stop-Here "the drive of the mods folder needs 6 GB free (about 5 GB stays in use)." }
 }
 
 # ---- ViceHook, the mod loader and vicerpf.exe ------------------------------------------------------------------------
