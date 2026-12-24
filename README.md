@@ -1,0 +1,82 @@
+# VI - Reinforced Vehicles
+
+A single-player mod for GTA VI that adds a **Durability** tab to the mod shop (at the end of Bodywork), with six parts
+that make a car tougher in crashes and gunfights. The parts change how the metal behaves in the crash itself: the mod
+never repairs the car or gives health back.
+
+| Part | Price | What it does |
+|---|---|---|
+| Reinforced Front Bumper | $30,000 | Stronger metal in the front third. Less crumpling and wheel bending in front-end crashes. |
+| Reinforced Rear Bumper | $30,000 | Stronger metal in the rear third. Less crumpling and wheel bending in rear-end crashes. |
+| Reinforced Panels | $40,000 | Stronger metal along both sides, around the doors. Less crumpling in side impacts. |
+| Bulletproof Windows | $25,000 | The game's own bulletproof glass, now for sale. |
+| Bulletproof Tyres | $25,000 | The game's own bulletproof tyres, now for sale. |
+| Reinforced Chassis | $50,000 | The game's own level 4 armor. Much less engine damage in crashes, and protection from gunfire. Doesn't reduce crumpling. |
+
+In reinforced metal, about half of each new dent stays. Cars still crumple, bumpers still come off and wheels still
+bend, just later.
+
+**No game files are in this repository.** `patches` holds only this mod's changes (about 110 KB). The installer applies
+them to files it takes from your own copy of the game.
+
+## What you need
+
+- GTA VI **1.0.2.1** (the installer checks this)
+- [ViceHook](https://github.com/0x000NULL/vicehook) 0.29.2 or newer, with ViceLua. Its download also has `vicerpf.exe`,
+  which the installer uses.
+- The [vicerpf mod loader](https://github.com/0x000NULL/vicerpf-modloader) (`vicerpf_mods.dll`) in your mods folder
+- 12 GB of free disk space while installing. About 5 GB stays in use, because the game's `packs.rpf` is rebuilt as a
+  copy in your mods folder.
+
+**Which launchers?** I have only tested it with larp-more-better (LMB). LMB needs a mod loader build with
+[this change](https://github.com/0x000NULL/vicerpf-modloader/pull/1), which is not in a release yet (checked with
+0.2.6). The released loader supports larp and VODKA, but I haven't tested this mod with them.
+
+## Install
+
+1. **Back up your saves.** Taking the mod out while a saved car still has the parts is untested.
+2. Close the game and the launcher.
+3. Download the zip from [Releases](../../releases), unpack it and run `install.bat`.
+4. It asks for your game folder, your launcher's mods folder and `vicerpf.exe`.
+
+Or in one go, from PowerShell in the unpacked folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Game "D:\Games\GTA6" -Mods "D:\Launcher\mods" -Vicerpf "D:\ViceHook\vicerpf\vicerpf.exe"
+```
+
+The game's own files are never changed. The installer stops without changing anything if a file is not the one it
+expects, or if another mod already has its own version of the same files. To remove the mod, run `uninstall.bat`.
+
+In `ViceHook.log`, `crumple: ready, half of each new dent stays in reinforced metal` means the plugin works.
+
+## Tested, and not tested
+
+- Tested: repeated head-on crashes at about 135 km/h in an Emerus and a Comet. The first crash squeezed the car roughly
+  40 to 50% less than without the parts.
+- Not tested yet: hard side and rear crashes, and other cars.
+- **Very large vehicles:** the plugin leaves vehicles with more than 40 metal blocks alone. A normal car has about 30.
+  Vehicles over the limit include the Contender, Marshall, Sandking, Bison 3800, Wastelander, Journey, Boxville, tow
+  trucks and buses. They can still be fitted with the parts, but their dents are not halved.
+- It can't be combined with another mod that changes the same shop files (`catalog_sp`, `catalog_price_sp`,
+  `catalog_awards_sp`, `catalog_shop_sp`).
+
+## What's in here
+
+- `crumple.asi`: the ViceHook plugin that halves new dents. Source: `src/crumple.c`.
+- `scripts/durability-upgrades`: a small Lua mod that gives the tab and the parts their names.
+- `patches`: the changes to six game data files. Made with `src/tools/mkpatch.c`.
+- `install.ps1`: the installer.
+
+To build the plugin yourself with [Zig](https://ziglang.org) and the SDK from ViceHook's download:
+
+```
+zig cc -target x86_64-windows-gnu -O2 -ffp-contract=off -std=c11 -I<SDK>\inc -shared -o crumple.asi src\crumple.c <SDK>\lib\ViceHook.lib
+```
+
+## Credits
+
+[ViceHook, vicerpf and the mod loader](https://github.com/0x000NULL) do the heavy lifting. Their licence is in
+`THIRD_PARTY_NOTICES.md`.
+
+This is an unofficial fan mod, not connected to Rockstar Games or Take-Two Interactive.
