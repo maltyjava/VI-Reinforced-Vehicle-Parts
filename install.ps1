@@ -1,16 +1,22 @@
 # VI - Reinforced Vehicle Parts: installer
 # Makes the mod's files from YOUR OWN copy of the game: it takes six small files out of the game's archives, applies the
 # changes in "patches", and puts the results in your launcher's mods folder. The game's own files are never changed.
+# It can look for the game and your launchers itself, and offers to download ViceHook and the mod loader when they are
+# missing: only from their authors' GitHub releases, and only the exact files listed below (checked by SHA-256).
 param(
   [string]$Game,       # the game folder, with game_scarlett_master.exe in it
-  [string]$Mods,       # your launcher's mods folder, with ViceHook.dll in it
-  [string]$Vicerpf,    # vicerpf.exe (it comes with ViceHook, in the vicerpf folder)
+  [string]$Mods,       # your launcher's mods folder
+  [string]$Vicerpf,    # vicerpf.exe, if you already have it
   [switch]$Uninstall,
-  [switch]$Force       # go on although another mod has the same shop files or its own packs.rpf
+  [switch]$Yes,        # answer yes to the scan and the downloads
+  [switch]$Force,      # go on although another mod has the same shop files or its own packs.rpf
+  [string]$SearchRoot, # look for the game and launchers here instead of on every drive ("D:\Games;E:\")
+  [int]$Depth = 6      # how many folders deep to look
 )
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $Name = 'vi-reinforced-vehicle-parts'
-$Version = '0.11.0'
+$Version = '0.11.1'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $Files = @(
@@ -22,21 +28,55 @@ $Files = @(
   @{ File = 'd5ad9b21ad36303a'; Archive = '323df7ea46ec4c21'; Kind = 'packs'; Loose = ''; Old = '1c7d9f8b75382dc44b97a815d5e7eb56b06fb281f66a4bcf410eec2173b49f64'; New = 'e3fb9c7bfb9f46669ccae287cff967731ddb7d930e207abf0a747cf8d12236e9' }
 )
 
+$HookVersion = '0.29.2'  # the ViceHook this mod is tested with
+$HookZip = @{ Url = 'https://github.com/0x000NULL/vicehook/releases/download/v0.29.2/ViceHook-0.29.2-windows-x64.zip'; Sha = 'b259d1b9e0b840665075d0ab5bfd0a53a9cb8e09b28ffa24d266009676b8dd56' }
+$Loader = @{ Url = 'https://github.com/0x000NULL/vicerpf-modloader/releases/download/v0.2.6/vicerpf_mods.dll'; Sha = '39d4168ec53962440be1646e64f3c86f225d43780ff1a9c368ae4d6e8a11580a' }
+# the released mod loaders (0.1.0 to 0.2.6): none of them works in LMB
+$ReleasedLoaders = '0d09b392b65ce32cadcd727a5a9a7bc158ed28572deb2f0e100a0cea0310ea69', '7914c16d3349c9a123355cc4f73e91dd1a6ff98d6b621649fe9865c31ba44de2',
+  '6e7fdf778cfdf6bfda37163cb4cfe75550572338e2643a6ba6164bf11c8a008f', '342c9e718b0dc9620e2ac4603783f467f84d5818d8e1c18af46782f7485c58bb',
+  '2726fcc232bed54659b34a2b39702d8ca5a6cbfeb3ddfaee63c2ecf7b0229473', '525e9577c5acf8c3c684839bbc1cc7c98d0941414545eeddd3ce821baecc4062',
+  'e4d6ed852ab97eef9cec891f29a19dd342445b5a404b7e5f0015e3ff0d7bd7c5', '345c13d16087f68435574a35525fad9b110b6db51bbcfe0513bc300c277df789',
+  '39d4168ec53962440be1646e64f3c86f225d43780ff1a9c368ae4d6e8a11580a'
+
+# ---- small helpers -------------------------------------------------------------------------------------------------
+
 function Stop-Here([string]$Text) { Write-Host ''; Write-Host "STOPPED: $Text" -ForegroundColor Red; exit 1 }
 function Say([string]$Text) { Write-Host $Text }
 function Get-Sha([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() }
-function Get-Answer([string]$Value, [string]$Question, [string]$MustHold) {
+function Test-Dir([string]$Path) { $Path -and (Test-Path -LiteralPath $Path -PathType Container) }
+function Test-File([string]$Path) { $Path -and (Test-Path -LiteralPath $Path -PathType Leaf) }
+function Get-Clean([string]$Path) { "$Path".Trim().Trim('"').TrimEnd('\', '/') }
+function Confirm-It([string]$Question, [bool]$Default = $true) {
+  if ($Yes -and $Default) { Say "$Question yes"; return $true }
+  $answer = Read-Host "$Question $(if ($Default) { '[Y/n]' } else { '[y/N]' })"
+  if ("$answer" -match '^\s*(y|yes|j|ja|o|oui)\s*$') { return $true }
+  if ("$answer".Trim() -eq '') { return $Default }
+  $false
+}
+# one of a list by its number; Enter stops, and 0 means "none of these" (nothing is returned)
+function Select-One([string]$Title, [object[]]$Items, [scriptblock]$Line) {
+  Say ''; Say $Title
+  for ($i = 0; $i -lt $Items.Count; $i++) { Say ("  {0}. {1}" -f ($i + 1), (& $Line $Items[$i])) }
+  Say '  0. Another one: I will type its folder'
   while ($true) {
-    if (-not $Value) { $Value = Read-Host $Question }
-    $Value = "$Value".Trim().Trim('"').TrimEnd('\', '/')
-    if (-not $Value) { Stop-Here 'nothing was typed.' }
-    if (-not $MustHold -or (Test-Path -LiteralPath (Join-Path $Value $MustHold))) { return $Value }
-    Stop-Here "$MustHold is not in $Value"
+    $answer = "$(Read-Host 'Number (Enter stops)')".Trim()
+    if ($answer -eq '') { Stop-Here 'nothing was chosen. Nothing was changed.' }
+    if ($answer -eq '0') { return $null }
+    $n = 0; if ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $Items.Count) { return $Items[$n - 1] }
+    Say "Type a number from 0 to $($Items.Count)."
   }
 }
 function Invoke-Vicerpf([string[]]$Arguments, [string]$What) {
   & $script:Vicerpf @Arguments | Out-Host
   if ($LASTEXITCODE -ne 0) { Stop-Here "vicerpf could not $What (code $LASTEXITCODE)." }
+}
+function Get-Download($What, [string]$Path) {
+  Say "Downloading $($What.Url)"
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    (New-Object Net.WebClient).DownloadFile($What.Url, $Path)
+  } catch { Stop-Here "the download failed: $($_.Exception.GetBaseException().Message) Nothing was installed." }
+  if ((Get-Sha $Path) -ne $What.Sha) { Stop-Here 'the downloaded file is not the expected one (its SHA-256 differs), so it was not used. Nothing was installed.' }
 }
 
 # old file + patch -> new file. A patch is "VIRV1", the old size, the new size, and steps: copy from the old file, or add.
@@ -55,16 +95,106 @@ function Convert-File([string]$OldPath, [string]$PatchPath, [string]$NewPath) {
   [IO.File]::WriteAllBytes($NewPath, $new)
 }
 
-Say "VI - Reinforced Vehicle Parts $Version"
-$Game = Get-Answer $Game 'Game folder (the one with game_scarlett_master.exe)' 'game_scarlett_master.exe'
-$Mods = Get-Answer $Mods "Your launcher's mods folder (the one with ViceHook.dll)" 'ViceHook.dll'
-if (-not $Vicerpf) {
-  foreach ($try in @((Join-Path $Here 'vicerpf.exe'), (Join-Path $Here 'vicerpf\vicerpf.exe'))) { if (Test-Path -LiteralPath $try) { $Vicerpf = $try } }
-  if (-not $Vicerpf) { $found = Get-Command vicerpf.exe -ErrorAction SilentlyContinue; if ($found) { $Vicerpf = $found.Source } }
+# ---- finding the game and the launchers ----------------------------------------------------------------------------
+
+function Test-Game([string]$Dir) { (Test-File "$Dir\game_scarlett_master.exe") -and (Test-File "$Dir\packs.rpf") }
+
+# The mods folder a launcher program uses: the first of its folders that already has ViceHook, else the first there is,
+# else a new one beside the program. larp keeps its program in "bin" and looks beside that folder first.
+function Get-Launcher([string]$ExePath) {
+  $dir = Split-Path $ExePath; $top = if ((Split-Path $dir -Leaf) -eq 'bin') { Split-Path $dir } else { $dir }
+  $vodka = (Split-Path $ExePath -Leaf) -eq 'vodka.exe'
+  $label = if ($vodka) { 'VODKA' } elseif ((Test-File "$top\lmb.toml") -or (Test-File "$dir\lmb.toml")) { 'LMB (larp-more-better)' } else { 'larp' }
+  $list = @(@("$top\mods", "$dir\mods") | Select-Object -Unique | Where-Object { Test-Dir $_ })
+  if ($vodka) { if (Test-Dir $script:VodkaExtra) { $list += $script:VodkaExtra } } elseif (Test-Dir "$env:LOCALAPPDATA\larp") { $list += "$env:LOCALAPPDATA\larp\mods" }
+  if (Test-Dir $env:LARP_MODS_DIR) { $list += $env:LARP_MODS_DIR }
+  $mods = @($list | Where-Object { Test-File "$_\ViceHook.dll" }) + $list + "$top\mods" | Select-Object -First 1
+  New-Object PSObject -Property @{ Label = $label; Folder = $top; Mods = Get-Clean $mods; Vise = ((Test-File "$dir\vise_core.dll") -or (Test-File "$top\vise_core.dll")) }
 }
-$Vicerpf = Get-Answer $Vicerpf "Full path of vicerpf.exe (in ViceHook's download, folder vicerpf)" ''
-if (-not (Test-Path -LiteralPath $Vicerpf -PathType Leaf)) { Stop-Here "there is no file $Vicerpf" }
-if (Get-Process -Name larp, vodka, victory, darner, game_scarlett_master -ErrorAction SilentlyContinue) { Stop-Here 'close the game and the launcher first.' }
+function Find-Everything {
+  $games = @(); $launchers = @(); $script:VodkaExtra = $null
+  # what VODKA's launcher remembers
+  $config = "$env:APPDATA\app.skuza.vodka\launcher-config.json"
+  if (Test-File $config) {
+    try {
+      $paths = ([IO.File]::ReadAllText($config) | ConvertFrom-Json).paths
+      if ($paths.modsDir) { $script:VodkaExtra = Get-Clean $paths.modsDir }
+      if ($paths.gameDir -and (Test-Game (Get-Clean $paths.gameDir))) { $games += Get-Clean $paths.gameDir }
+    } catch { }
+  }
+  # launchers that keep their mods in the user's own folders
+  foreach ($known in @(@('VIctory', $env:VICTORY_HOME, "$env:LOCALAPPDATA\victory"), @('darner', $env:DARNER_HOME, "$env:LOCALAPPDATA\darner"))) {
+    $home1 = if (Test-Dir $known[1]) { $known[1] } else { $known[2] }
+    if (Test-Dir $home1) { $launchers += New-Object PSObject -Property @{ Label = $known[0]; Folder = $home1; Mods = "$home1\mods"; Vise = (Test-File "$home1\vise_core.dll") } }
+  }
+  if (Test-File "$env:LOCALAPPDATA\VODKA\vodka.exe") { $launchers += Get-Launcher "$env:LOCALAPPDATA\VODKA\vodka.exe" }
+  # every fixed drive, a few folders deep, without system folders and links
+  $roots = if ($SearchRoot) { @($SearchRoot -split ';' | Where-Object { $_ }) } else {
+    @([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady } | ForEach-Object { $_.RootDirectory.FullName }) + @($env:USERPROFILE) }
+  Say "Looking in $($roots -join ', ') (this can take a minute)..."
+  $skip = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+  foreach ($s in 'Windows', 'Windows.old', '$Recycle.Bin', 'System Volume Information', 'ProgramData', 'AppData', 'WindowsApps', 'node_modules', '.git') { [void]$skip.Add($s) }
+  $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+  $queue = New-Object 'System.Collections.Generic.Queue[object]'
+  foreach ($r in $roots) { if (Test-Dir $r) { $queue.Enqueue(@([IO.Path]::GetFullPath($r), 0)) } }
+  while ($queue.Count) {
+    $dir, $level = $queue.Dequeue()
+    if (-not $seen.Add($dir.TrimEnd('\'))) { continue }
+    if ([IO.File]::Exists("$dir\game_scarlett_master.exe") -and (Test-Game $dir)) { $games += Get-Clean $dir; continue }
+    foreach ($exe in 'larp.exe', 'vodka.exe') { if ([IO.File]::Exists("$dir\$exe")) { $launchers += Get-Launcher "$dir\$exe" } }
+    if ($level -ge $Depth) { continue }
+    try {
+      foreach ($sub in (New-Object IO.DirectoryInfo $dir).EnumerateDirectories()) {
+        if ($skip.Contains($sub.Name) -or ($sub.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+        $queue.Enqueue(@($sub.FullName, ($level + 1)))
+      }
+    } catch { }  # a folder this user can't read
+  }
+  $byMods = [ordered]@{}; foreach ($l in $launchers) { if (-not $byMods.Contains($l.Mods.ToLower())) { $byMods[$l.Mods.ToLower()] = $l } }
+  @{ Games = @($games | Sort-Object -Unique); Launchers = @($byMods.Values) }
+}
+function Get-State($Launcher) {
+  if (Test-File "$($Launcher.Mods)\$Name.txt") { 'this mod is installed' } elseif (Test-File "$($Launcher.Mods)\ViceHook.dll") { 'has ViceHook' } else { 'no ViceHook yet' }
+}
+
+# ---- what to do ----------------------------------------------------------------------------------------------------
+
+Say "VI - Reinforced Vehicle Parts $Version"
+if (Get-Process -Name larp, vodka, victory, darner, game_scarlett_master, larp-launcher, vodka-launcher -ErrorAction SilentlyContinue) { Stop-Here 'close the game and the launcher first.' }
+$Launcher = $null; $Found = $null
+if (-not ($Game -and $Mods)) {
+  if (Confirm-It 'Scan this PC for the game and your launchers?') {
+    $Found = Find-Everything
+    if (-not $Game) {
+      if ($Found.Games.Count -eq 1) { $Game = $Found.Games[0]; Say "Game found: $Game" }
+      elseif ($Found.Games.Count) { $Game = Select-One 'The game is in more than one folder. Which one?' $Found.Games { param($g) $g } }
+      else { Say 'The game was not found.' }
+    }
+    if (-not $Mods) {
+      $list = @($Found.Launchers); if ($Uninstall) { $list = @($list | Where-Object { Test-File "$($_.Mods)\$Name.txt" }) }
+      if ($list.Count -eq 1) { $Launcher = $list[0]; Say "Launcher found: $($Launcher.Label), mods folder $($Launcher.Mods) ($(Get-State $Launcher))" }
+      elseif ($list.Count) {
+        $title = if ($Uninstall) { 'Remove the mod from which launcher?' } else { 'Install the mod to which launcher?' }
+        $Launcher = Select-One $title $list { param($l) "$($l.Label): $($l.Mods) ($(Get-State $l))" }
+      } else { Say $(if ($Uninstall) { 'No launcher has this mod.' } else { 'No launcher was found.' }) }
+      if ($Launcher) { $Mods = $Launcher.Mods }
+    }
+  }
+}
+if (-not $Game) { $Game = Read-Host 'Game folder (the one with game_scarlett_master.exe)' }
+$Game = Get-Clean $Game
+if (-not $Game) { Stop-Here 'no game folder was given.' }
+if (-not (Test-File "$Game\game_scarlett_master.exe")) { Stop-Here "game_scarlett_master.exe is not in $Game" }
+if (-not $Mods) { $Mods = Read-Host "Your launcher's mods folder" }
+$Mods = Get-Clean $Mods
+if (-not $Mods) { Stop-Here 'no mods folder was given.' }
+foreach ($exe in 'vodka.exe', 'larp.exe', 'bin\larp.exe') { if (-not $Launcher -and (Test-File "$Mods\$exe")) { $Launcher = Get-Launcher "$Mods\$exe"; $Mods = $Launcher.Mods; Say "That is the launcher's own folder. Its mods folder is $Mods" } }
+if (Test-File "$Mods\game_scarlett_master.exe") { Stop-Here "$Mods is the game folder. The mods folder belongs to your launcher." }
+if (-not $Launcher) { foreach ($exe in 'vodka.exe', 'larp.exe', 'bin\larp.exe') { $try = Join-Path (Split-Path $Mods) $exe; if (-not $Launcher -and (Test-File $try)) { $Launcher = Get-Launcher $try } } }
+if (-not (Test-Dir $Mods)) {
+  if ($Uninstall -or -not (Test-Dir (Split-Path $Mods))) { Stop-Here "there is no folder $Mods" }
+  if (-not $Launcher -and -not (Confirm-It "There is no folder $Mods. Make it?")) { Stop-Here 'nothing was changed.' }
+}
 
 $LooseDir = Join-Path $Mods "loose\$Name"
 $ScriptDir = Join-Path $Mods 'scripts\durability-upgrades'
@@ -72,36 +202,93 @@ $Plugin = Join-Path $Mods 'crumple.asi'
 $Exe = Join-Path $Game 'game_scarlett_master.exe'
 $Record = Join-Path $Mods "$Name.txt"      # written by this installer: says that the files are ours
 
-if ($Uninstall) {
-  if (-not (Test-Path -LiteralPath $Record)) { Stop-Here "this installer has not put the mod in $Mods" }
-  Invoke-Vicerpf @('mod', 'uninstall', '--exe', $Exe, '--mods', $Mods, $Game, $Name) 'take the vehicle parts out'
-  foreach ($path in @($LooseDir, $ScriptDir, $Plugin, $Record)) { if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force } }
-  Say 'Removed. Your saves were not touched.'; exit 0
-}
-
-if (-not ((Test-Path -LiteralPath (Join-Path $Mods 'ViceMenu.asi')) -or (Test-Path -LiteralPath (Join-Path $Mods 'ViceLua.asi')))) { Stop-Here "neither ViceMenu.asi nor ViceLua.asi is in $Mods. Install ViceHook first (its install.bat)." }
-if (-not (Test-Path -LiteralPath (Join-Path $Mods 'vicerpf_mods.dll'))) { Stop-Here "the mod loader (vicerpf_mods.dll) is not in $Mods. README.md says how to get it." }
-if (-not $Force) {
-  if (-not (Test-Path -LiteralPath $Record)) {
-    foreach ($path in @($ScriptDir, $Plugin)) { if (Test-Path -LiteralPath $path) { Stop-Here "$path is already there, and this installer did not put it there." } }
-    $packs = Join-Path $Mods 'rpf\packs.rpf'
-    if ((Test-Path -LiteralPath $packs)) {
-      $listed = & $Vicerpf mod list --exe $Exe --mods $Mods --json | Out-String
-      if ($listed -notmatch '"name"') { Stop-Here "$packs was put there by hand, by another mod. Installing would replace it. Use -Force if that is fine." }
+if ($Uninstall -and -not (Test-File $Record)) { Stop-Here "this installer has not put the mod in $Mods" }
+if (-not $Uninstall) {
+  if (-not $Force) {
+    if (-not (Test-File $Record)) {
+      foreach ($path in @($ScriptDir, $Plugin)) { if (Test-Path -LiteralPath $path) { Stop-Here "$path is already there, and this installer did not put it there." } }
+      if ((Test-File "$Mods\rpf\packs.rpf") -and -not ((Test-File "$Mods\vicerpf\mods.json") -and ([IO.File]::ReadAllText("$Mods\vicerpf\mods.json") -match '"name"'))) {
+        Stop-Here "$Mods\rpf\packs.rpf was put there by hand, by another mod. Installing would replace it. Use -Force if that is fine."
+      }
+    }
+    if (Test-Dir "$Mods\loose") {
+      $same = Get-ChildItem -LiteralPath "$Mods\loose" -Recurse -File | Where-Object { $_.Name -match '^catalog_(sp|price_sp|awards_sp|shop_sp)\.rpf$' -and -not $_.FullName.StartsWith($LooseDir, [StringComparison]::OrdinalIgnoreCase) }
+      if ($same) { Stop-Here ("another mod changes the same shop files, and only one of the two can work:`n  " + (($same | ForEach-Object { $_.FullName }) -join "`n  ") + "`nUse -Force to install anyway.") }
     }
   }
-  $loose = Join-Path $Mods 'loose'
-  if (Test-Path -LiteralPath $loose) {
-    $same = Get-ChildItem -LiteralPath $loose -Recurse -File | Where-Object { $_.Name -match '^catalog_(sp|price_sp|awards_sp|shop_sp)\.rpf$' -and -not $_.FullName.StartsWith($LooseDir, [StringComparison]::OrdinalIgnoreCase) }
-    if ($same) { Stop-Here ("another mod changes the same shop files, and only one of the two can work:`n  " + (($same | ForEach-Object { $_.FullName }) -join "`n  ") + "`nUse -Force to install anyway.") }
+  $free = $null; try { $free = (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Mods)))).AvailableFreeSpace } catch { }
+  if ($null -ne $free -and $free -lt 12GB) { Stop-Here "the drive of the mods folder needs 12 GB free (about 5 GB stays in use)." }
+}
+
+# ---- ViceHook, the mod loader and vicerpf.exe ------------------------------------------------------------------------
+
+if (-not $Vicerpf) {
+  if (Test-File "$Here\vicerpf\vicerpf.exe") { $Vicerpf = "$Here\vicerpf\vicerpf.exe" }
+  else { $path = Get-Command vicerpf.exe -ErrorAction SilentlyContinue; if ($path) { $Vicerpf = $path.Source } }
+}
+$Vicerpf = Get-Clean $Vicerpf
+if ($Vicerpf -and -not (Test-File $Vicerpf)) { Stop-Here "there is no file $Vicerpf" }
+$needHook = $false; $needLua = $false; $needLoader = $false; $needTool = -not $Vicerpf
+if (-not $Uninstall) {
+  $needHook = -not (Test-File "$Mods\ViceHook.dll")
+  $needLua = -not ((Test-File "$Mods\ViceMenu.asi") -or (Test-File "$Mods\ViceLua.asi"))
+  $needLoader = -not (Test-File "$Mods\vicerpf_mods.dll")
+  if ($Launcher -and $Launcher.Vise -and -not $Force) { Stop-Here "VISE is installed in this launcher. This mod needs ViceHook, and the two together crash the game." }
+  if (-not $needHook) {
+    $info = (Get-Item -LiteralPath "$Mods\ViceHook.dll").VersionInfo; $have = $null
+    if (-not ($info.ProductName -eq 'ViceHook' -and [version]::TryParse("$($info.FileVersion)", [ref]$have) -and $have -ge [version]$HookVersion)) {
+      Say ''; Say "The ViceHook.dll in $Mods is $(if ($have) { "version $have" } else { 'not an official build' }). This mod is made for ViceHook $HookVersion or newer: https://github.com/0x000NULL/vicehook/releases"
+      if (-not (Confirm-It 'Go on anyway?' $false)) { Stop-Here 'update ViceHook first. Nothing was changed.' }
+    }
+  }
+  if (-not $needHook -and $needLua -and "$have" -notlike "$HookVersion*") { Stop-Here "ViceHook is in $Mods without ViceMenu or ViceLua, and it is not version $HookVersion, so the matching part can't be added here. Run ViceHook's own install.bat first. Nothing was changed." }
+  if ($Launcher -and $Launcher.Label -like 'LMB*' -and ($needLoader -or $ReleasedLoaders -contains (Get-Sha "$Mods\vicerpf_mods.dll"))) {
+    Say ''; Say 'LMB cannot use the normal mod loader yet. It needs a build with this change: https://github.com/0x000NULL/vicerpf-modloader/pull/1'
+    Say 'Without it the Durability tab will not show up in LMB.'
+    if (-not (Confirm-It 'Install the mod anyway?' $false)) { Stop-Here 'nothing was changed.' }
+    $needLoader = $false
   }
 }
-$drive = (Get-Item -LiteralPath $Mods).PSDrive
-if ($drive -and $drive.Free -and $drive.Free -lt 12GB) { Stop-Here "the drive of the mods folder needs 12 GB free (about 5 GB stays in use)." }
+$missing = @()
+if ($needHook) { $missing += "ViceHook $HookVersion, which runs the mod" } elseif ($needLua) { $missing += "ViceLua, the part of ViceHook $HookVersion that runs the mod's script" }
+if ($needLoader) { $missing += 'the vicerpf mod loader 0.2.6, which hands the changed files to the game' }
+if ($needTool) { $missing += "vicerpf.exe, the archive tool this installer uses (comes with ViceHook $HookVersion)" }
 
 $Work = Join-Path ([IO.Path]::GetTempPath()) ("$Name-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $Work | Out-Null
 try {
+  $add = @()  # files to put in the mods folder at the end, when everything else has worked
+  if ($missing) {
+    Say ''; Say $(if ($needHook) { "ViceHook is not installed in $Mods. Missing:" } else { 'Missing:' }); foreach ($m in $missing) { Say "  - $m" }
+    if (-not (Confirm-It "Download $(if ($missing.Count -gt 1) { 'them' } else { 'it' }) from GitHub (github.com/0x000NULL, up to 16 MB)$(if ($needHook -or $needLua -or $needLoader) { ' and install' })?")) {
+      Stop-Here 'nothing was changed. README.md says how to install them by hand.'
+    }
+    if ($needHook -or $needLua -or $needTool) {
+      Get-Download $HookZip "$Work\hook.zip"
+      Add-Type -AssemblyName System.IO.Compression.FileSystem
+      $zip = [IO.Compression.ZipFile]::OpenRead("$Work\hook.zip")
+      try {
+        $take = @(); if ($needHook) { $take += 'bin/ViceHook.dll' }; if ($needLua) { $take += 'bin/ViceLua.asi' }
+        if ($needTool) { $take += 'vicerpf/vicerpf.exe', 'vicerpf/LICENSE', 'vicerpf/THIRD_PARTY_NOTICES.md'; New-Item -ItemType Directory -Force -Path "$Here\vicerpf" | Out-Null }
+        foreach ($t in $take) {
+          $entry = $zip.Entries | Where-Object { $_.FullName.Replace('\', '/') -eq $t } | Select-Object -First 1
+          if (-not $entry) { Stop-Here "$t is not in ViceHook's download. Nothing was installed." }
+          $to = if ($t -like 'bin/*') { "$Work\$($entry.Name)" } else { "$Here\vicerpf\$($entry.Name)" }
+          [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $to, $true)
+          if ($t -like 'bin/*') { $add += $to }
+        }
+      } finally { $zip.Dispose() }
+      if ($needTool) { $Vicerpf = "$Here\vicerpf\vicerpf.exe" }
+    }
+    if ($needLoader) { Get-Download $Loader "$Work\vicerpf_mods.dll"; $add += "$Work\vicerpf_mods.dll" }
+  }
+
+  if ($Uninstall) {
+    Invoke-Vicerpf @('mod', 'uninstall', '--exe', $Exe, '--mods', $Mods, $Game, $Name) 'take the vehicle parts out'
+    foreach ($path in @($LooseDir, $ScriptDir, $Plugin, $Record)) { if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force } }
+    Say 'Removed. Your saves were not touched, and ViceHook and the mod loader are still there.'; exit 0
+  }
+
   $mod = Join-Path $Work 'mod'; $looseNew = Join-Path $Work 'loose'
   $inner = Join-Path $mod 'packs.rpf\323df7ea46ec4c21.rpf'
   New-Item -ItemType Directory -Force -Path $inner, $looseNew | Out-Null
@@ -125,13 +312,15 @@ try {
   }
   Say 'Building the vehicle parts (about 5 GB, this can take a minute)...'
   Invoke-Vicerpf @('mod', 'init', '--exe', $Exe, '--name', $Name, '--version', $Version, '--game', $Game, $mod) 'describe the mod'
+  New-Item -ItemType Directory -Force -Path $Mods | Out-Null
   Invoke-Vicerpf @('mod', 'install', '--exe', $Exe, '--mods', $Mods, $Game, $mod) 'install the vehicle parts'
   $data = Join-Path $LooseDir 'story000\data\itemdatabase'
   New-Item -ItemType Directory -Force -Path $data, $ScriptDir | Out-Null
   Copy-Item -Path (Join-Path $looseNew '*.rpf') -Destination $data -Force
   Copy-Item -Path (Join-Path $Here 'scripts\durability-upgrades\*') -Destination $ScriptDir -Force
   Copy-Item -LiteralPath (Join-Path $Here 'crumple.asi') -Destination $Plugin -Force
+  foreach ($file in $add) { Copy-Item -LiteralPath $file -Destination $Mods; Say "Added $(Split-Path $file -Leaf) to the mods folder" }
   Set-Content -LiteralPath $Record -Encoding ASCII -Value "VI - Reinforced Vehicle Parts $Version, put here by its installer. Uninstall with: uninstall.bat"
 } finally { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue }
 Say ''
-Say 'Installed. In the game: any mod shop > Bodywork > Durability.'
+Say "Installed in $Mods. In the game: any mod shop > Bodywork > Durability."

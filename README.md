@@ -22,11 +22,12 @@ them to files it takes from your own copy of the game.
 ## What you need
 
 - GTA VI **1.0.2.1** (the installer checks this) and a launcher that runs it with a mods folder
-- [ViceHook](https://github.com/0x000NULL/vicehook) 0.29.2 or newer, with its ViceMenu or ViceLua. Its download also
-  has `vicerpf.exe`, which the installer uses.
-- The [vicerpf mod loader](https://github.com/0x000NULL/vicerpf-modloader), `vicerpf_mods.dll`
 - 12 GB of free disk space while installing. About 5 GB stays in use, because the game's `packs.rpf` is rebuilt as a
   copy in your mods folder.
+
+The mod also needs [ViceHook](https://github.com/0x000NULL/vicehook) 0.29.2 or newer and the
+[vicerpf mod loader](https://github.com/0x000NULL/vicerpf-modloader). If they are missing, the installer offers to
+download and install them for you.
 
 **Which launchers?** I have only tested it with larp-more-better (LMB).
 
@@ -36,24 +37,33 @@ them to files it takes from your own copy of the game.
 | larp, VODKA | ViceHook and the released mod loader run with both, so it should work. Not tested with this mod. |
 | Others | Not tested. |
 
-## Install from scratch
+## Install
 
 1. **Back up your saves.** Taking the mod out while a saved car still has the parts is untested.
 2. Run the game once, then close the game and the launcher.
-3. Unpack ViceHook's download and run its `install.bat`. It puts ViceHook in your launcher's mods folder.
-4. Put `vicerpf_mods.dll` from the mod loader's [releases](https://github.com/0x000NULL/vicerpf-modloader/releases) in
-   the same mods folder (for LMB, see above).
-5. Download this mod's zip from [Releases](../../releases), unpack it and run `install.bat`. It asks for:
-   - your game folder, with `game_scarlett_master.exe` in it
-   - your launcher's mods folder (for VODKA, usually the `mods` folder next to `vodka.exe`)
-   - `vicerpf.exe`, in the `vicerpf` folder of ViceHook's download
-6. Start the game and go to any mod shop > Bodywork > Durability.
+3. Download this mod's zip from [Releases](../../releases), unpack it and run `install.bat`. It:
+   - asks if it may scan your PC for the game and your launchers. Say no to type the folders yourself.
+   - asks which launcher to use, if you have more than one
+   - checks that launcher's mods folder for ViceHook and the mod loader, and asks before it downloads what is missing
+   - builds the vehicle parts from your own game files and puts them in the mods folder
+4. Start the game and go to any mod shop > Bodywork > Durability.
 
-Or step 5 in one go, from PowerShell in the unpacked folder:
+The downloads come only from the authors' own GitHub releases (ViceHook 0.29.2 and mod loader 0.2.6). The installer
+checks that each file is exactly the expected one before using it. It adds only `ViceHook.dll`, `ViceLua.asi` and
+`vicerpf_mods.dll` to the mods folder, without a trainer menu, and doesn't replace a ViceHook you already have. If you
+want ViceHook's menu too, run ViceHook's own installer first.
+
+**LMB:** the released mod loader doesn't work there yet (see the table above), so the installer warns you and doesn't
+download it. **VISE:** ViceHook and VISE in one launcher crash the game, so the installer stops if it finds VISE.
+
+You can also give the folders yourself, from PowerShell in the unpacked folder:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Game "D:\Games\GTA6" -Mods "D:\Launcher\mods" -Vicerpf "D:\ViceHook\vicerpf\vicerpf.exe"
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Game "D:\Games\GTA6" -Mods "D:\Launcher\mods"
 ```
+
+`-Yes` answers yes to the scan and the downloads, `-SearchRoot "D:\Games;E:\"` scans only those folders, and
+`-Vicerpf` names a `vicerpf.exe` you already have.
 
 **The game's own files are never changed.** The installer reads six data files from the game, changes copies of them,
 and puts the copies in the mods folder, where the mod loader hands them to the game. It stops without installing
@@ -78,7 +88,7 @@ In `ViceHook.log`, `crumple: ready, half of each new dent stays in reinforced me
 - `crumple.asi`: the ViceHook plugin that halves new dents. Source: `src/crumple.c`.
 - `scripts/durability-upgrades`: a small Lua mod that gives the tab and the parts their names.
 - `patches`: the changes to six game data files. Made with `src/tools/mkpatch.c`.
-- `install.ps1`: the installer.
+- `install.ps1`: the installer. `install.bat` and `uninstall.bat` start it.
 
 To build the plugin yourself with [Zig](https://ziglang.org) and the SDK from ViceHook's download:
 
