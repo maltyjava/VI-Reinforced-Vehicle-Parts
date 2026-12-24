@@ -79,7 +79,8 @@ if ($Uninstall) {
   Say 'Removed. Your saves were not touched.'; exit 0
 }
 
-foreach ($need in 'ViceLua.asi', 'vicerpf_mods.dll') { if (-not (Test-Path -LiteralPath (Join-Path $Mods $need))) { Stop-Here "$need is not in $Mods. README.md says what the mod needs." } }
+if (-not ((Test-Path -LiteralPath (Join-Path $Mods 'ViceMenu.asi')) -or (Test-Path -LiteralPath (Join-Path $Mods 'ViceLua.asi')))) { Stop-Here "neither ViceMenu.asi nor ViceLua.asi is in $Mods. Install ViceHook first (its install.bat)." }
+if (-not (Test-Path -LiteralPath (Join-Path $Mods 'vicerpf_mods.dll'))) { Stop-Here "the mod loader (vicerpf_mods.dll) is not in $Mods. README.md says how to get it." }
 if (-not $Force) {
   if (-not (Test-Path -LiteralPath $Record)) {
     foreach ($path in @($ScriptDir, $Plugin)) { if (Test-Path -LiteralPath $path) { Stop-Here "$path is already there, and this installer did not put it there." } }

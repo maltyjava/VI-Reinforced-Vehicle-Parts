@@ -21,32 +21,44 @@ them to files it takes from your own copy of the game.
 
 ## What you need
 
-- GTA VI **1.0.2.1** (the installer checks this)
-- [ViceHook](https://github.com/0x000NULL/vicehook) 0.29.2 or newer, with ViceLua. Its download also has `vicerpf.exe`,
-  which the installer uses.
-- The [vicerpf mod loader](https://github.com/0x000NULL/vicerpf-modloader) (`vicerpf_mods.dll`) in your mods folder
+- GTA VI **1.0.2.1** (the installer checks this) and a launcher that runs it with a mods folder
+- [ViceHook](https://github.com/0x000NULL/vicehook) 0.29.2 or newer, with its ViceMenu or ViceLua. Its download also
+  has `vicerpf.exe`, which the installer uses.
+- The [vicerpf mod loader](https://github.com/0x000NULL/vicerpf-modloader), `vicerpf_mods.dll`
 - 12 GB of free disk space while installing. About 5 GB stays in use, because the game's `packs.rpf` is rebuilt as a
   copy in your mods folder.
 
-**Which launchers?** I have only tested it with larp-more-better (LMB). LMB needs a mod loader build with
-[this change](https://github.com/0x000NULL/vicerpf-modloader/pull/1), which is not in a release yet (checked with
-0.2.6). The released loader supports larp and VODKA, but I haven't tested this mod with them.
+**Which launchers?** I have only tested it with larp-more-better (LMB).
 
-## Install
+| Launcher | Expected |
+|---|---|
+| LMB | Works, but needs a mod loader build with [this change](https://github.com/0x000NULL/vicerpf-modloader/pull/1). It is not in a release yet (checked with 0.2.6). |
+| larp, VODKA | ViceHook and the released mod loader run with both, so it should work. Not tested with this mod. |
+| Others | Not tested. |
+
+## Install from scratch
 
 1. **Back up your saves.** Taking the mod out while a saved car still has the parts is untested.
-2. Close the game and the launcher.
-3. Download the zip from [Releases](../../releases), unpack it and run `install.bat`.
-4. It asks for your game folder, your launcher's mods folder and `vicerpf.exe`.
+2. Run the game once, then close the game and the launcher.
+3. Unpack ViceHook's download and run its `install.bat`. It puts ViceHook in your launcher's mods folder.
+4. Put `vicerpf_mods.dll` from the mod loader's [releases](https://github.com/0x000NULL/vicerpf-modloader/releases) in
+   the same mods folder (for LMB, see above).
+5. Download this mod's zip from [Releases](../../releases), unpack it and run `install.bat`. It asks for:
+   - your game folder, with `game_scarlett_master.exe` in it
+   - your launcher's mods folder (for VODKA, usually the `mods` folder next to `vodka.exe`)
+   - `vicerpf.exe`, in the `vicerpf` folder of ViceHook's download
+6. Start the game and go to any mod shop > Bodywork > Durability.
 
-Or in one go, from PowerShell in the unpacked folder:
+Or step 5 in one go, from PowerShell in the unpacked folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Game "D:\Games\GTA6" -Mods "D:\Launcher\mods" -Vicerpf "D:\ViceHook\vicerpf\vicerpf.exe"
 ```
 
-The game's own files are never changed. The installer stops without changing anything if a file is not the one it
-expects, or if another mod already has its own version of the same files. To remove the mod, run `uninstall.bat`.
+**The game's own files are never changed.** The installer reads six data files from the game, changes copies of them,
+and puts the copies in the mods folder, where the mod loader hands them to the game. It stops without installing
+anything if a file is not the one it expects, or if another mod already has its own version of the same files. To
+remove the mod, run `uninstall.bat`. After a game update the mod has to be updated too.
 
 In `ViceHook.log`, `crumple: ready, half of each new dent stays in reinforced metal` means the plugin works.
 
