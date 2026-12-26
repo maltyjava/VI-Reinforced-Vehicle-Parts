@@ -29,13 +29,14 @@ The mod also needs [ViceHook](https://github.com/0x000NULL/vicehook) 0.29.2 or n
 [vicerpf mod loader](https://github.com/0x000NULL/vicerpf-modloader). If they are missing, the installer offers to
 download and install them for you.
 
-**Which launchers?** I have only tested it with larp-more-better (LMB).
+**Which launchers?**
 
-| Launcher | Expected |
+| Launcher | State |
 |---|---|
-| LMB | Works, but needs a mod loader build with [this change](https://github.com/0x000NULL/vicerpf-modloader/pull/1). It is not in a release yet (checked with 0.2.6). |
-| larp, VODKA | ViceHook and the released mod loader run with both, so it should work. Not tested with this mod. |
-| Others | Not tested. |
+| LMB 0.8 | Works. It needs a mod loader with a change that is in no release yet, so the installer brings a build of its own ([what it is](loader\/README.md)). |
+| VODKA | Works, with the released mod loader. |
+| LMB 0.9 | Not tested. It runs the game in a new way, so the mod may do nothing or stop the game from starting. The installer asks first. |
+| larp and others | Should work, not tested. |
 
 ## Install
 
@@ -49,12 +50,12 @@ download and install them for you.
 4. Start the game and go to any mod shop > Bodywork > Durability.
 
 The downloads come only from the authors' own GitHub releases (ViceHook 0.29.2 and mod loader 0.2.6). The installer
-checks that each file is exactly the expected one before using it. It adds only `ViceHook.dll`, `ViceLua.asi` and
-`vicerpf_mods.dll` to the mods folder, without a trainer menu, and doesn't replace a ViceHook you already have. If you
-want ViceHook's menu too, run ViceHook's own installer first.
+checks that each file is exactly the expected one before using it. It adds only `ViceHook.dll` and `vicerpf_mods.dll` to
+the mods folder, without a trainer menu, and doesn't replace a ViceHook you already have. If you want ViceHook's menu
+too, run ViceHook's own installer first.
 
-**LMB:** the released mod loader doesn't work there yet (see the table above), so the installer warns you and doesn't
-download it.
+**LMB:** if a released mod loader is already there, the installer offers to replace it with the build that works in LMB.
+The old one stays beside it as `vicerpf_mods.dll.old`.
 
 **VISE:** the mod can't run on VISE alone. VISE's own `ViceHook.dll` is a stand-in, and the function that this mod's
 plugin needs does nothing there. Next to the real ViceHook it should work since VISE 0.9.9, but this mod has not been
@@ -75,23 +76,40 @@ and puts the copies in the mods folder, where the mod loader hands them to the g
 anything if a file is not the one it expects, or if another mod already has its own version of the same files. To
 remove the mod, run `uninstall.bat`. After a game update the mod has to be updated too.
 
-In `ViceHook.log`, `crumple: ready, half of each new dent stays in reinforced metal` means the plugin works.
+## The Durability tab is missing
+
+Soon after the game has loaded, the mod looks whether the car shop has its parts. If not, a message in the
+game says so. `ViceHook.log` in the mods folder says more:
+
+| Line in `ViceHook.log` | Meaning |
+|---|---|
+| `crumple: ready, half of each new dent stays in reinforced metal` | The plugin works. |
+| `crumple: crash, 12 of the car's 30 metal blocks are reinforced: they bent 1.20 instead of 2.40, ...` | A line after each crash (the numbers differ): the reinforced parts did their work. |
+| `crumple: crash of a car without reinforced metal: ...` | The car that crashed has no bumper or panels from this mod. The Reinforced Chassis protects the engine, not the bodywork. |
+| `durability: 19 names set` | The tab and the parts have their names. |
+| `durability: the car shop has all six parts` | The tab is there: any mod shop > Bodywork > Durability. |
+| `durability: MISSING in the car shop: ...` | The game didn't load the mod's files. Close the game and run `install.bat` again. If it stays, another mod changes the same shops, or the mod loader doesn't work in your launcher. |
+| None of these lines | ViceHook or `crumple.asi` didn't load. Check that the files are in the mods folder your launcher uses. |
+
+If you ask for help, say which launcher and version you use, and add `ViceHook.log` and the first 40 lines of
+`vicerpf_mods.log`. Both can have your Windows user name in them.
 
 ## Tested, and not tested
 
-- Tested: repeated head-on crashes at about 135 km/h in an Emerus and a Comet. The first crash squeezed the car roughly
-  40 to 50% less than without the parts.
+- Tested: repeated head-on crashes at 130 to 145 km/h in an Emerus and a Comet. The first crash squeezed the whole car
+  roughly 35 to 50% less than without the parts. The nose takes the most, so you still see it crumple there.
 - Not tested yet: hard side and rear crashes, and other cars.
 - **Very large vehicles:** the plugin leaves vehicles with more than 40 metal blocks alone. A normal car has about 30.
   Vehicles over the limit include the Contender, Marshall, Sandking, Bison 3800, Wastelander, Journey, Boxville, tow
-  trucks and buses. They can still be fitted with the parts, but their dents are not halved.
+  trucks and buses. They can still be fitted with the parts, but their dents stay as big as without them.
 - It can't be combined with another mod that changes the same shop files (`catalog_sp`, `catalog_price_sp`,
   `catalog_awards_sp`, `catalog_shop_sp`).
 
 ## What's in here
 
-- `crumple.asi`: the ViceHook plugin that halves new dents. Source: `src/crumple.c`.
-- `scripts/durability-upgrades`: a small Lua mod that gives the tab and the parts their names.
+- `crumple.asi`: the ViceHook plugin that makes new dents smaller, and gives the tab and the parts their names. Source:
+  `src/crumple.c`.
+- `loader`: the mod loader for LMB, and where it comes from.
 - `patches`: the changes to six game data files. Made with `src/tools/mkpatch.c`.
 - `install.ps1`: the installer. `install.bat` and `uninstall.bat` start it.
 

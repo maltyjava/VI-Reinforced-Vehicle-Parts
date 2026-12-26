@@ -16,7 +16,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Name = 'vi-reinforced-vehicle-parts'
-$Version = '0.11.3'
+$Version = '0.11.4'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $Files = @(
@@ -32,12 +32,15 @@ $HookVersion = '0.29.2'  # the ViceHook this mod is tested with
 $ViseVersion = '0.9.9'   # the first VISE that is made to run next to the real ViceHook
 $HookZip = @{ Url = 'https://github.com/0x000NULL/vicehook/releases/download/v0.29.2/ViceHook-0.29.2-windows-x64.zip'; Sha = 'b259d1b9e0b840665075d0ab5bfd0a53a9cb8e09b28ffa24d266009676b8dd56' }
 $Loader = @{ Url = 'https://github.com/0x000NULL/vicerpf-modloader/releases/download/v0.2.6/vicerpf_mods.dll'; Sha = '39d4168ec53962440be1646e64f3c86f225d43780ff1a9c368ae4d6e8a11580a' }
-# the released mod loaders (0.1.0 to 0.2.6): none of them works in LMB
+# LMB needs a mod loader with a change that is in no release yet (https://github.com/0x000NULL/vicerpf-modloader/pull/1), so
+# a build with it comes with this mod. "loader\README.md" says what it is made from.
+$Bundled = @{ Path = "$Here\loader\vicerpf_mods.dll"; Sha = 'd0ee2f94493e75e1d9fb37d61c299aaa1ff3c43192287a6a28b115dc1a601bca' }
+# the released mod loaders (0.1.0 to 0.2.7): with none of them this mod works in LMB
 $ReleasedLoaders = '0d09b392b65ce32cadcd727a5a9a7bc158ed28572deb2f0e100a0cea0310ea69', '7914c16d3349c9a123355cc4f73e91dd1a6ff98d6b621649fe9865c31ba44de2',
   '6e7fdf778cfdf6bfda37163cb4cfe75550572338e2643a6ba6164bf11c8a008f', '342c9e718b0dc9620e2ac4603783f467f84d5818d8e1c18af46782f7485c58bb',
   '2726fcc232bed54659b34a2b39702d8ca5a6cbfeb3ddfaee63c2ecf7b0229473', '525e9577c5acf8c3c684839bbc1cc7c98d0941414545eeddd3ce821baecc4062',
   'e4d6ed852ab97eef9cec891f29a19dd342445b5a404b7e5f0015e3ff0d7bd7c5', '345c13d16087f68435574a35525fad9b110b6db51bbcfe0513bc300c277df789',
-  '39d4168ec53962440be1646e64f3c86f225d43780ff1a9c368ae4d6e8a11580a'
+  '39d4168ec53962440be1646e64f3c86f225d43780ff1a9c368ae4d6e8a11580a', '16e38cc67bef19b324ff9493ecbf9af4e2be0d38d78164de951ebe27ca143424'
 
 # ---- small helpers -------------------------------------------------------------------------------------------------
 
@@ -243,10 +246,9 @@ if (-not $Vicerpf) {
 }
 $Vicerpf = Get-Clean $Vicerpf
 if ($Vicerpf -and -not (Test-File $Vicerpf)) { Stop-Here "there is no file $Vicerpf" }
-$needHook = $false; $needLua = $false; $needLoader = $false; $needTool = -not $Vicerpf
+$needHook = $false; $needLoader = $false; $oldLoader = $false; $needTool = -not $Vicerpf
 if (-not $Uninstall) {
   $needHook = -not (Test-File "$Mods\ViceHook.dll")
-  $needLua = -not ((Test-File "$Mods\ViceMenu.asi") -or (Test-File "$Mods\ViceLua.asi"))
   $needLoader = -not (Test-File "$Mods\vicerpf_mods.dll")
   $viseDir = if ($Launcher -and $Launcher.Vise) { $Launcher.Vise } else { Find-Vise (Split-Path $Mods) }
   if ($viseDir -and -not $Force) {
@@ -271,17 +273,24 @@ if (-not $Uninstall) {
       if (-not (Confirm-It 'Go on anyway?' $false)) { Stop-Here 'update ViceHook first. Nothing was changed.' }
     }
   }
-  if (-not $needHook -and $needLua -and "$have" -notlike "$HookVersion*") { Stop-Here "ViceHook is in $Mods without ViceMenu or ViceLua, and it is not version $HookVersion, so the matching part can't be added here. Run ViceHook's own install.bat first. Nothing was changed." }
-  if ($Launcher -and $Launcher.Label -like 'LMB*' -and ($needLoader -or $ReleasedLoaders -contains (Get-Sha "$Mods\vicerpf_mods.dll"))) {
-    Say ''; Say 'LMB cannot use the normal mod loader yet. It needs a build with this change: https://github.com/0x000NULL/vicerpf-modloader/pull/1'
-    Say 'Without it the Durability tab will not show up in LMB.'
+  # VODKA and the launchers that load the game after the mods work with the released loader. larp and LMB get the build
+  # that comes with this mod, and so does a launcher this installer doesn't know: it works with both kinds.
+  $useBundled = -not ($Launcher -and $Launcher.Label -in 'VODKA', 'VIctory', 'darner')
+  if ($useBundled -and (-not (Test-File $Bundled.Path) -or (Get-Sha $Bundled.Path) -ne $Bundled.Sha)) { Stop-Here 'loader\vicerpf_mods.dll is missing or damaged in this download. Unpack the zip again. A virus scanner may have removed it.' }
+  if ($Launcher -and ((Test-File "$($Launcher.Folder)\larp_hal.dll") -or (Test-File "$($Launcher.Folder)\bin\larp_hal.dll"))) {
+    Say ''; Say 'This LMB is version 0.9 or newer. It runs the game in a new way, and this mod has not been tested with it. It may do nothing, or stop the game from starting.'
+    Say 'LMB 0.8.1 is the version this mod is tested with.'
     if (-not (Confirm-It 'Install the mod anyway?' $false)) { Stop-Here 'nothing was changed.' }
-    $needLoader = $false
+  }
+  if ($useBundled -and -not $needLoader -and $ReleasedLoaders -contains (Get-Sha "$Mods\vicerpf_mods.dll")) {
+    Say ''; Say "The mod loader in $Mods (vicerpf_mods.dll) is a released one. With it the Durability tab doesn't show up in LMB."
+    if (-not (Confirm-It 'Replace it with the build that comes with this mod? The old one is kept as vicerpf_mods.dll.old.')) { Stop-Here 'nothing was changed.' }
+    $oldLoader = $true
   }
 }
 $missing = @()
-if ($needHook) { $missing += "ViceHook $HookVersion, which runs the mod" } elseif ($needLua) { $missing += "ViceLua, the part of ViceHook $HookVersion that runs the mod's script" }
-if ($needLoader) { $missing += 'the vicerpf mod loader 0.2.6, which hands the changed files to the game' }
+if ($needHook) { $missing += "ViceHook $HookVersion, which runs the mod" }
+if ($needLoader -and -not $useBundled) { $missing += 'the vicerpf mod loader 0.2.6, which hands the changed files to the game' }
 if ($needTool) { $missing += "vicerpf.exe, the archive tool this installer uses (comes with ViceHook $HookVersion)" }
 
 $Work = Join-Path ([IO.Path]::GetTempPath()) ("$Name-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -290,15 +299,15 @@ try {
   $add = @()  # files to put in the mods folder at the end, when everything else has worked
   if ($missing) {
     Say ''; Say $(if ($needHook) { "ViceHook is not installed in $Mods. Missing:" } else { 'Missing:' }); foreach ($m in $missing) { Say "  - $m" }
-    if (-not (Confirm-It "Download $(if ($missing.Count -gt 1) { 'them' } else { 'it' }) from GitHub (github.com/0x000NULL, up to 16 MB)$(if ($needHook -or $needLua -or $needLoader) { ' and install' })?")) {
+    if (-not (Confirm-It "Download $(if ($missing.Count -gt 1) { 'them' } else { 'it' }) from GitHub (github.com/0x000NULL, up to 16 MB)$(if ($needHook -or ($needLoader -and -not $useBundled)) { ' and install' })?")) {
       Stop-Here 'nothing was changed. README.md says how to install them by hand.'
     }
-    if ($needHook -or $needLua -or $needTool) {
+    if ($needHook -or $needTool) {
       Get-Download $HookZip "$Work\hook.zip"
       Add-Type -AssemblyName System.IO.Compression.FileSystem
       $zip = [IO.Compression.ZipFile]::OpenRead("$Work\hook.zip")
       try {
-        $take = @(); if ($needHook) { $take += 'bin/ViceHook.dll' }; if ($needLua) { $take += 'bin/ViceLua.asi' }
+        $take = @(); if ($needHook) { $take += 'bin/ViceHook.dll' }
         if ($needTool) { $take += 'vicerpf/vicerpf.exe', 'vicerpf/LICENSE', 'vicerpf/THIRD_PARTY_NOTICES.md'; New-Item -ItemType Directory -Force -Path "$Here\vicerpf" | Out-Null }
         foreach ($t in $take) {
           $entry = $zip.Entries | Where-Object { $_.FullName.Replace('\', '/') -eq $t } | Select-Object -First 1
@@ -310,8 +319,9 @@ try {
       } finally { $zip.Dispose() }
       if ($needTool) { $Vicerpf = "$Here\vicerpf\vicerpf.exe" }
     }
-    if ($needLoader) { Get-Download $Loader "$Work\vicerpf_mods.dll"; $add += "$Work\vicerpf_mods.dll" }
+    if ($needLoader -and -not $useBundled) { Get-Download $Loader "$Work\vicerpf_mods.dll"; $add += "$Work\vicerpf_mods.dll" }
   }
+  if ($needLoader -and $useBundled -or $oldLoader) { $add += $Bundled.Path }
 
   if ($Uninstall) {
     Invoke-Vicerpf @('mod', 'uninstall', '--exe', $Exe, '--mods', $Mods, $Game, $Name) 'take the vehicle parts out'
@@ -344,13 +354,16 @@ try {
   Invoke-Vicerpf @('mod', 'init', '--exe', $Exe, '--name', $Name, '--version', $Version, '--game', $Game, $mod) 'describe the mod'
   New-Item -ItemType Directory -Force -Path $Mods | Out-Null
   Invoke-Vicerpf @('mod', 'install', '--exe', $Exe, '--mods', $Mods, $Game, $mod) 'install the vehicle parts'
+  if ($add -like '*vicerpf_mods.dll' -and -not (Test-File "$Mods\vicerpf_mods.dll")) { Say 'If there is a warning above that the mod loader is missing: that is fine, it is added now.' }
   $data = Join-Path $LooseDir 'story000\data\itemdatabase'
-  New-Item -ItemType Directory -Force -Path $data, $ScriptDir | Out-Null
+  New-Item -ItemType Directory -Force -Path $data | Out-Null
   Copy-Item -Path (Join-Path $looseNew '*.rpf') -Destination $data -Force
-  Copy-Item -Path (Join-Path $Here 'scripts\durability-upgrades\*') -Destination $ScriptDir -Force
+  if (Test-Path -LiteralPath $ScriptDir) { Remove-Item -LiteralPath $ScriptDir -Recurse -Force }  # up to 0.11.3 a script gave the names
   Copy-Item -LiteralPath (Join-Path $Here 'crumple.asi') -Destination $Plugin -Force
+  if ($oldLoader) { Move-Item -LiteralPath "$Mods\vicerpf_mods.dll" -Destination "$Mods\vicerpf_mods.dll.old" -Force }
   foreach ($file in $add) { Copy-Item -LiteralPath $file -Destination $Mods; Say "Added $(Split-Path $file -Leaf) to the mods folder" }
   Set-Content -LiteralPath $Record -Encoding ASCII -Value "VI - Reinforced Vehicle Parts $Version, put here by its installer. Uninstall with: uninstall.bat"
 } finally { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue }
 Say ''
 Say "Installed in $Mods. In the game: any mod shop > Bodywork > Durability."
+Say 'If the tab is missing, a message in the game says so, and ViceHook.log in the mods folder says more (lines with "durability").'
