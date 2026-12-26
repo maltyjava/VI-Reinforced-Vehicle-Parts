@@ -1,36 +1,52 @@
-/* Reinforced Metal: makes the strength of a car's metal count for the dents that stay.
+/* Reinforced Vehicle Parts: the Durability tab in the car shop, its nine parts, and metal whose strength counts.
  *
- * The game bends a car's body as about 30 blocks. After each physics step it adds to every block's permanent bend
- * (rva 10720B0). Strength only makes a block stiffer, so on many cars the dent stays as big. Here the game does its own
- * step first, and then, only for blocks stronger than normal, part of what that step added is taken back.
- * It also gives the mod's tab and parts their names in the mod shop.
- * Nothing is repaired: a bend that is there stays. Reads and writes only the block rows the game hands to the step. */
+ * 1. The tab and the parts. The game reads its shop lists, items, prices and vehicle parts from files when it starts. While
+ *    it does, this plugin adds the mod's rows to them in memory (tables.h does the work, parts.h says which rows). No game
+ *    file is changed or replaced, and other mods' changes to the same lists stay.
+ * 2. The dents. The game bends a car's body as about 30 blocks. After each physics step it adds to every block's permanent
+ *    bend (rva 10720B0). Strength only makes a block stiffer, so on many cars the dent stays as big. Here the game does its
+ *    own step first, and then, only for blocks stronger than normal, part of what that step added is taken back: half in
+ *    reinforced metal, three quarters in braced metal. Nothing is repaired: a bend that is there stays.
+ * 3. The names of the tab and the parts.
+ * 4. Bulletproof windows stay whole in crashes and keep people in the car (glass.h). */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "main.h"
+#include "tables.h"
+#include "parts.h"
 
+#define VERSION "0.12.3"
 #define STEP_RVA 0x10720B0u
+#define FIX_RVA 0x4E95360u   /* turns the references of a file that was read into addresses, in place */
+#define COPY_RVA 0x1B164C0u  /* the same for a file with another layout: reads it into new memory */
+#define TEXT_RVA 0x37580D0u  /* finds the text of a label */
 #define MOST 40            /* a car has 30 blocks; anything bigger is left alone */
 #define ROW 0x80
 #define FIRST 0x0C         /* the bend: volume at +0C, then 7 x 4 floats at +10..+7F */
 #define FLOATS 29
-#define NORMAL 0.13f      /* only strength 8, which is ours: the game's own parts go up to 2.5 */
-#define SHARE 0.5f       /* how much of each new bend stays */
+/* A block's softness is 1 / the strength of the last part that covers it, at most 10. The game's own parts go up to 2.5. */
+#define NORMAL 0.13f      /* softer: not ours */
+#define BRACED 0.112f     /* between 8, reinforced, and 10, braced */
+#define SHARE 0.5f        /* how much of each new bend stays in reinforced metal */
+#define BRACED_SHARE 0.25f
+
+static void say(const char* f, ...) {
+    char line[400]; va_list a; va_start(a, f); vsnprintf(line, sizeof line, f, a); va_end(a);
+    logLine(line);
+}
 
 static const uint8_t EXPECTED[64] = {
     0x41,0x57,0x41,0x56,0x41,0x54,0x56,0x57,0x53,0x48,0x83,0xEC,0x58,0xC5,0xF8,0x29,0x74,0x24,0x40,0x48,0x8B,0x41,0x40,0x4C,0x8B,0x49,0x08,0x48,0x8B,0x11,0x4C,0x8B,
     0x79,0x38,0x4C,0x8B,0x61,0x28,0x4C,0x89,0xC6,0xC5,0xF8,0x28,0xF1,0x4C,0x8D,0x71,0x48,0x48,0x8B,0x38,0x48,0x8D,0x41,0x10,0x4D,0x85,0xC9,0x4C,0x0F,0x44,0xC8,0x66};
 
 typedef void (*Step)(char* metal, float dt, void* corners);
-Step g_original;
-volatile float g_share = SHARE;  /* how much of each new bend stays in a reinforced block; 1 = the game's own */
-volatile float g_cap = 0.0f;    /* the most a reinforced block may bend for good; 0 = no limit of ours */
+static Step g_original;
 /* what the crashes did, for the log: in millionths, added up from the physics steps until the script writes the line */
 static volatile LONG64 g_wanted, g_kept, g_other, g_lastBend;
-static volatile LONG g_ours, g_blocks;
+static volatile LONG g_ours, g_braced, g_blocks;
 static HMODULE g_module;
 
 /* how much one step bent a block: the largest change of its corners */
@@ -41,19 +57,19 @@ static float newBend(const float* before, const float* now) {
 }
 
 void crumpleStep(char* metal, float dt, void* corners) {
-    const float share = g_share, cap = g_cap;
     const int count = metal ? *(const int*)(metal + 0x24) : 0;
     char* rows = metal ? *(char**)(metal + 0x28) : NULL;
-    if ((share >= 1.0f && cap <= 0.0f) || !rows || count < 1 || count > MOST) { g_original(metal, dt, corners); return; }
+    if (!rows || count < 1 || count > MOST) { g_original(metal, dt, corners); return; }
     float before[MOST][FLOATS];
-    uint64_t mine = 0;
-    int ours = 0;
+    uint64_t mine = 0, strong = 0;
+    int ours = 0, braced = 0;
     for (int i = 0; i < count; i++) {
         const char* row = rows + (size_t)i * ROW;
         const float soft = *(const float*)(row + 4);         /* 1 / strength */
         memcpy(before[i], row + FIRST, sizeof before[i]);
         if (!(soft > 0.0f && soft < NORMAL)) continue;       /* not ours */
         ours++;
+        if (soft < BRACED) { braced++; strong |= 1ull << i; }
         if (!(row[0] & 5)) mine |= 1ull << i;                /* not locked or fading */
     }
     g_original(metal, dt, corners);
@@ -62,11 +78,11 @@ void crumpleStep(char* metal, float dt, void* corners) {
         const float bend = newBend(before[i], (const float*)(rows + (size_t)i * ROW + FIRST));
         if (!(mine >> i & 1)) { other += bend; continue; }
         wanted += bend;
+        const float share = strong >> i & 1 ? BRACED_SHARE : SHARE;
         float* now = (float*)(rows + (size_t)i * ROW + FIRST);
         for (int f = 0; f < FLOATS; f++) {
             const float was = before[i][f];
-            float v = was + (now[f] - was) * share;
-            if (cap > 0.0f && fabsf(v) > cap && fabsf(v) > fabsf(was)) v = fabsf(was) > cap ? was : (v > 0 ? cap : -cap);
+            const float v = was + (now[f] - was) * share;
             if (isfinite(v)) now[f] = v;
         }
         kept += newBend(before[i], now);
@@ -76,26 +92,71 @@ void crumpleStep(char* metal, float dt, void* corners) {
     InterlockedExchangeAdd64(&g_kept, (LONG64)(kept * 1e6));
     InterlockedExchangeAdd64(&g_other, (LONG64)(other * 1e6));
     InterlockedExchange(&g_ours, ours);
+    InterlockedExchange(&g_braced, braced);
     InterlockedExchange(&g_blocks, count);
     InterlockedExchange64(&g_lastBend, (LONG64)GetTickCount64());
 }
 
-/* ---- the names of the Durability tab and its parts -------------------------------------------------------------------
- * The tab and the parts are in the changed game files, which know only the labels of their names. The names come from
- * here. If the car shop's list doesn't have the parts, the game didn't load those files, and the player is told once. */
+/* ---- the tab and the parts: rows for the lists the game is reading ---------------------------------------------------- */
+static const uint8_t FIX_BYTES[] = {
+    0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x83,0xEC,0x58,0x48,0x89,0xCE,0x48,0x8B,0x09,0x48,0x89,0x54,0x24,0x38,0x44,0x88,0x44,0x24,0x2F,
+    0x66,0x83,0x79,0x4C,0x00,0x0F,0x84,0xB1,0x00,0x00,0x00,0x31,0xED,0x4C,0x8D,0x74,0x24,0x30,0x4C,0x8D,0x7C,0x24,0x40,0x48,0x8B,0x41,0x38,0x48,0x89,0xEA,0x48,0xC1};
+static const uint8_t COPY_BYTES[] = {
+    0x41,0x57,0x41,0x56,0x41,0x54,0x56,0x57,0x53,0x48,0x83,0xEC,0x48,0x48,0x89,0xC8,0x48,0x8B,0x09,0x4C,0x8D,0x0D,0xAE,0x06,0xE9,0x07,0x48,0x8B,0x79,0x20,0x4C,0x89,
+    0x4C,0x24,0x28,0x48,0xC7,0x44,0x24,0x30,0x00,0x00,0x00,0x00,0x48,0x89,0x44,0x24,0x38,0x48,0x89,0xF8,0x48,0xC1,0xE0,0x08,0x74,0x6C,0x4C,0x8B,0x61,0x38,0x41,0x89};
 
-static uint32_t joaat(const char* s) {
-    uint32_t h = 0;
-    for (; *s; s++) { h += (uint8_t)(*s >= 'A' && *s <= 'Z' ? *s + 32 : *s); h += h << 10; h ^= h >> 6; }
-    h += h << 3; h ^= h >> 11; h += h << 15;
-    return h;
+typedef uint64_t (*Reader)(Tables** file, void* out, uint64_t flag);
+static Reader g_fix, g_copy;
+static volatile LONG g_added, g_there, g_failed;   /* which files got their rows, had them already, or were not as expected */
+
+static void* keepMemory(size_t size) { return VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); }   /* the game keeps using it */
+
+/* the rows go in, the game reads the file, and its own block table goes back */
+static uint64_t readWith(Reader original, int inPlace, Tables** file, void* out, uint64_t flag) {
+    Tables* t = file ? *file : NULL;
+    Job jobs[2]; Added added[2]; int made = 0;
+    const int count = jobsFor(t, jobs);
+    if (!count) return original(file, out, flag);
+    Plan plan = makePlan();
+    for (int i = 0; i < count; i++) {
+        char why[200];
+        const int result = addRows(t, jobs[i].build, &plan, &added[made], why, sizeof why, keepMemory);
+        if (result == 1) made++;
+        InterlockedOr(result == 1 ? &g_added : result < 0 ? &g_there : &g_failed, jobs[i].bit);
+        say("durability: %s: %s (%s)", jobs[i].name, result == 1 ? "added" : result < 0 ? "nothing to do" : "NOT ADDED", why);
+    }
+    const uint64_t result = original(file, out, flag);
+    if (!inPlace || *file == t)                              /* the game may have thrown the table away after reading in place */
+        for (int i = made; i-- > 0;) putBack(&added[i], !inPlace);
+    return result;
+}
+static uint64_t fixAndAdd(Tables** file, void* out, uint64_t flag) { return readWith(g_fix, 1, file, out, flag); }
+static uint64_t copyAndAdd(Tables** file, void* out, uint64_t flag) { return readWith(g_copy, 0, file, out, flag); }
+
+/* the names of the files in BITS, for the log */
+static const char* filesIn(LONG bits, char* out, size_t size) {
+    static const char* const NAMES[] = {"prices", "unlocks", "items", "shop menu", "parts", "cars"};
+    out[0] = 0;
+    for (int i = 0; i < 6; i++) if (bits >> i & 1) snprintf(out + strlen(out), size - strlen(out), "%s%s", out[0] ? ", " : "", NAMES[i]);
+    return out;
 }
 
+/* is the game's code at this place still as I know it? */
+static int intact(const char* at, const uint8_t* bytes, size_t size) {
+    uint8_t have[64];
+    return size <= sizeof have && memRead(at, have, size) && !memcmp(have, bytes, size);
+}
+static int hookOne(char* game, uint32_t rva, const void* detour, void* original, const uint8_t* bytes, int size) {
+    return hookInstall(g_module, game + rva, (void*)(uintptr_t)detour, (void**)original, bytes, size);
+}
+#include "glass.h"
+
+/* ---- the names of the Durability tab and its parts ------------------------------------------------------------------- */
 static const struct { const char *label, *text; } TEXTS[] = {
     {"durability_tab", "Durability"},
-    {"durability_tab_bumper_f", "Reinforced Front Bumper"},
-    {"durability_tab_bumper_r", "Reinforced Rear Bumper"},
-    {"durability_tab_sides", "Reinforced Panels"},
+    {"durability_tab_bumper_f", "Front Bumper"},
+    {"durability_tab_bumper_r", "Rear Bumper"},
+    {"durability_tab_sides", "Panels"},
     {"durability_tab_windows", "Bulletproof Windows"},
     {"durability_tab_tyres", "Bulletproof Tyres"},
     {"durability_tab_armour", "Reinforced Chassis"},
@@ -105,8 +166,14 @@ static const struct { const char *label, *text; } TEXTS[] = {
     {"durability_bumper_r_desc", "Stronger metal in the rear third of the car. Less crumpling and wheel bending in rear-end crashes."},
     {"durability_sides", "Reinforced Panels"},
     {"durability_sides_desc", "Stronger metal along both sides, around the doors. Less crumpling in side impacts."},
+    {"durability_braced_f", "Braced Front Bumper"},
+    {"durability_braced_f_desc", "Braced metal in the front third of the car. Far less crumpling and wheel bending in front-end crashes."},
+    {"durability_braced_r", "Braced Rear Bumper"},
+    {"durability_braced_r_desc", "Braced metal in the rear third of the car. Far less crumpling and wheel bending in rear-end crashes."},
+    {"durability_braced_s", "Braced Panels"},
+    {"durability_braced_s_desc", "Braced metal along both sides, around the doors. Far less crumpling in side impacts."},
     {"durability_glass", "Bulletproof Windows"},
-    {"durability_glass_desc", "Bulletproof glass. Gunfire does little or no damage to the windows."},
+    {"durability_glass_desc", "Bulletproof glass. Gunfire does little or no damage to the windows, and they stay whole in crashes."},
     {"durability_tyres", "Bulletproof Tyres"},
     {"durability_tyres_desc", "Bulletproof tyres. Gunfire does little or no damage to the tyres."},
     {"durability_armour", "Reinforced Chassis"},
@@ -114,39 +181,73 @@ static const struct { const char *label, *text; } TEXTS[] = {
 };
 enum { TEXT_COUNT = sizeof TEXTS / sizeof *TEXTS };
 
-#define CAR_SHOP 0x497F3BBEu
-static const struct { uint32_t list; const char* name; } TABS[] = {
-    {0x17ED67BFu, "front bumper"}, {0xC4AEC157u, "rear bumper"}, {0x6FE50413u, "panels"},
-    {0xE87A3760u, "windows"}, {0x4BB00B3Cu, "tyres"}, {0x1069EF36u, "chassis"},
-};
-enum { TAB_COUNT = sizeof TABS / sizeof *TABS, SHOP_CAP = 4096 };
+/* Names without ViceHook. LMB 0.9 starts the game's text lookup with a jump to code of its own, and then ViceHook does not
+ * know the function and sets no texts. Everything else about it is as before, so this plugin can answer for its own labels. */
+static const uint8_t TEXT_BYTES[64] = {
+    0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x83,0xEC,0x78,0xC5,0xF9,0x7F,0x74,0x24,0x60,0x4C,0x89,0xCE,0x44,0x89,0xC5,0x89,0xD3,0x48,0x89,
+    0xCF,0x4D,0x85,0xC9,0x74,0x08,0x48,0x89,0xF1,0xE8,0xB2,0xB0,0x25,0xFD,0x44,0x8B,0x37,0x44,0x8B,0x7F,0x04,0x44,0x89,0xF1,0x44,0x89,0xFA,0xE8,0x90,0x1D,0xC9,0x01};
+typedef struct { const void* const* calls; const char* text; } TextEntry;
+typedef void* (*Lookup)(uint64_t* table, uint32_t label, uint8_t exact, uint64_t* found);
+static Lookup g_lookup;
+static uint32_t g_labels[TEXT_COUNT];
+static TextEntry g_entries[TEXT_COUNT];
+static volatile LONG g_ownNames;                             /* 1: this plugin answers for its labels itself */
+
+static int64_t entryNo(const TextEntry* self, int what, char* record) { (void)self; (void)what; (void)record; return 0; }
+static int64_t entryText(const TextEntry* self, int what, char* record) { (void)what; *(const char**)(record + 0x18) = self->text; return 1; }
+static void* findText(uint64_t* table, uint32_t label, uint8_t exact, uint64_t* found) {
+    for (int i = 0; i < TEXT_COUNT; i++) if (g_labels[i] == label) {
+        if (table) *table = 0xFFFFFFFEA5B67FD4ull;           /* the game's "any table" */
+        if (found) *found = 0xFFFFFFFEA5B67FD4ull;
+        return &g_entries[i];
+    }
+    return g_lookup(table, label, exact, found);
+}
+/* only where another program's jump is at the start and the rest is the function I know; refused if ViceHook has it already */
+static int hookNames(char* game) {
+    static const void* calls[16];
+    uint8_t have[64];
+    if (g_ownNames) return 1;
+    if (!memRead(game + TEXT_RVA, have, sizeof have) || have[0] != 0xE9 || memcmp(have + 5, TEXT_BYTES + 5, sizeof have - 5)) return 0;
+    for (int i = 0; i < 16; i++) calls[i] = (const void*)(uintptr_t)(i == 1 ? entryText : entryNo);
+    for (int i = 0; i < TEXT_COUNT; i++) {
+        const size_t n = strlen(TEXTS[i].text) + 1;
+        char* text = g_entries[i].text ? NULL : HeapAlloc(GetProcessHeap(), 0, n);  /* never freed: the game may still show it after a reload */
+        if (text) { memcpy(text, TEXTS[i].text, n); g_entries[i].text = text; }
+        if (!g_entries[i].text) return 0;
+        g_entries[i].calls = calls;
+        g_labels[i] = hashOf(TEXTS[i].label);
+    }
+    if (hookInstall(g_module, game + TEXT_RVA, (void*)(uintptr_t)findText, (void**)(void*)&g_lookup, have, (int)sizeof have) <= 0) return 0;
+    InterlockedExchange(&g_ownNames, 1);
+    say("durability: ViceHook can't set names in this launcher, so this plugin does it itself");
+    return 1;
+}
 
 /* sets the names that aren't there, and returns how many couldn't be set */
 static int giveNames(int* given) {
     char now[512];
     int failed = 0;
     for (int i = 0; i < TEXT_COUNT; i++) {
-        const uint32_t label = joaat(TEXTS[i].label);
+        const uint32_t label = hashOf(TEXTS[i].label);
         now[0] = 0;
         if (textLabelGet(label, now, (int)sizeof now) > 0 && !strcmp(now, TEXTS[i].text)) continue;
+        if (g_ownNames) { failed++; continue; }              /* the game doesn't read ours */
         if (textLabelSet(label, TEXTS[i].text)) ++*given; else failed++;
     }
     return failed;
 }
 
 /* how many of the six lists the car shop has; -1 while the game can't say */
-static int tabsInShop(char* missing, size_t size) {
+enum { SHOP_CAP = 4096 };
+static int listsInShop(void) {
     static uint32_t pairs[SHOP_CAP * 2];
+    const Plan plan = makePlan();
     int count = shopItems(CAR_SHOP, pairs, SHOP_CAP), there = 0;
-    if (count < 0) return -1;
+    if (count <= 0) return -1;
     if (count > SHOP_CAP) count = SHOP_CAP;
-    missing[0] = 0;
-    for (int t = 0; t < TAB_COUNT; t++) {
-        int found = 0;
-        for (int i = 0; i < count && !found; i++) found = pairs[i * 2 + 1] == TABS[t].list;
-        there += found;
-        if (!found) { strncat(missing, missing[0] ? ", " : "", size - strlen(missing) - 1); strncat(missing, TABS[t].name, size - strlen(missing) - 1); }
-    }
+    for (int q = 0; q < TABS; q++)
+        for (int i = 0; i < count; i++) if (pairs[i * 2 + 1] == plan.p[q].list) { there++; break; }
     return there;
 }
 
@@ -159,69 +260,131 @@ static void logCrash(void) {
     const double wanted = InterlockedExchange64(&g_wanted, 0) / 1e6, kept = InterlockedExchange64(&g_kept, 0) / 1e6, other = InterlockedExchange64(&g_other, 0) / 1e6;
     if (wanted + other < 0.05) return;                       /* a scratch */
     char line[200];
-    if (g_ours) snprintf(line, sizeof line, "crumple: crash, %d of the car's %d metal blocks are reinforced: they bent %.2f instead of %.2f, the others %.2f", (int)g_ours, (int)g_blocks, kept, wanted, other);
+    if (g_ours) snprintf(line, sizeof line, "crumple: crash, %d of the car's %d metal blocks are reinforced and %d braced: they bent %.2f instead of %.2f, the others %.2f", (int)(g_ours - g_braced), (int)g_blocks, (int)g_braced, kept, wanted, other);
     else snprintf(line, sizeof line, "crumple: crash of a car without reinforced metal: bent %.2f", other);
     logLine(line);
     lines++;
 }
 
-/* Installs the hook, once per game. ViceHook calls ViceHookOnLoad only in the plugins it loads itself. Some launchers
- * (larp, LMB) load the files in the mods folder too: then ViceHook leaves this one alone and the script gets here first,
- * or there are two copies, and the second one stays quiet. */
+/* ---- start ------------------------------------------------------------------------------------------------------------
+ * The hooks have to be there before the game reads its lists, about a minute before the first script runs. So a thread
+ * makes them as soon as this plugin is loaded. Some launchers (larp, LMB) load the files in the mods folder too, so there
+ * can be two copies: the first one takes charge and the other stays quiet. */
 static HANDLE g_charge;
+static void hookGame(void) {
+    size_t size = 0; char* game = NULL;
+    const ULONGLONG loaded = GetTickCount64();
+    while (GetTickCount64() - loaded < 60000) {              /* up to a minute, for launchers that load the game later */
+        game = (char*)getGameImage(&size);
+        /* one place is enough to know the game: another mod may have changed the others */
+        if (game && size > FIX_RVA + sizeof FIX_BYTES && (intact(game + FIX_RVA, FIX_BYTES, sizeof FIX_BYTES) || intact(game + COPY_RVA, COPY_BYTES, sizeof COPY_BYTES) || intact(game + STEP_RVA, EXPECTED, sizeof EXPECTED))) break;
+        game = NULL;
+        Sleep(10);
+    }
+    if (!game) { say("durability: this game build is not the one I know (1.0.2.1), so nothing is added"); return; }
+    /* A launcher that loads the mods folder itself starts this plugin together with ViceHook, and ViceHook refuses every
+     * hook until its own start is done: about 3 seconds in LMB. So this asks again until it is taken. The game reads its
+     * lists more than 10 seconds later. */
+    int tab = 0, dents = 0, glass = 0;                                  /* 0 not yet, 1 hooked, -1 it can't be */
+    const ULONGLONG start = GetTickCount64();
+    while (!tab || !dents || !glass) {
+        if (!tab && intact(game + COPY_RVA, COPY_BYTES, sizeof COPY_BYTES) && intact(game + FIX_RVA, FIX_BYTES, sizeof FIX_BYTES)) {
+            /* the copying reader first: files are only read once both are known */
+            const int copy = hookOne(game, COPY_RVA, (const void*)copyAndAdd, &g_copy, COPY_BYTES, (int)sizeof COPY_BYTES);
+            if (copy > 0) {
+                tab = hookOne(game, FIX_RVA, (const void*)fixAndAdd, &g_fix, FIX_BYTES, (int)sizeof FIX_BYTES) > 0 ? 1 : -1;
+                if (tab > 0) { say("durability: version " VERSION " is ready after %d ms, waiting for the game's lists", (int)(GetTickCount64() - start)); hookNames(game); }
+                else hookRemove(copy);
+            }
+        }
+        if (!dents && intact(game + STEP_RVA, EXPECTED, sizeof EXPECTED) && hookOne(game, STEP_RVA, (const void*)crumpleStep, &g_original, EXPECTED, (int)sizeof EXPECTED) > 0) {
+            dents = 1;
+            say("crumple: ready, half of each new dent stays in reinforced metal and a quarter in braced metal");
+        }
+        if (!glass && hookGlass(game)) { glass = 1; say("glass: ready, bulletproof windows stay whole in crashes and keep people in the car"); }
+        if (GetTickCount64() - start > 60000) break;
+        if (!tab || !dents || !glass) Sleep(10);
+    }
+    if (tab <= 0) say("durability: the game could not be hooked, so the tab is not added. Another mod may use the same place");
+    if (!dents) say("crumple: the game could not be hooked, so dents are the game's own");
+    if (!glass) reportGlass();
+}
+static DWORD WINAPI hookThread(LPVOID unused) {
+    (void)unused;
+    HMODULE self = NULL;                                     /* the plugin stays loaded as long as this runs */
+    const BOOL held = GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCSTR)(uintptr_t)hookThread, &self);
+    hookGame();
+    if (held) FreeLibraryAndExitThread(self, 0);
+    return 0;
+}
 static void takeCharge(void) {
     char name[64];
     snprintf(name, sizeof name, "Local\\vi-reinforced-parts-%lu", (unsigned long)GetCurrentProcessId());
     HANDLE charge = CreateEventA(NULL, TRUE, FALSE, name);
     if (!charge || GetLastError() == ERROR_ALREADY_EXISTS) { if (charge) CloseHandle(charge); return; }
     g_charge = charge;
-    size_t size = 0;
-    char* game = (char*)getGameImage(&size);
-    int id = 0;
-    if (game && size > STEP_RVA + sizeof EXPECTED)
-        id = hookInstall(g_module, game + STEP_RVA, (void*)crumpleStep, (void**)&g_original, EXPECTED, (int)sizeof EXPECTED);
-    logLine(id > 0 ? "crumple: ready, half of each new dent stays in reinforced metal" : "crumple: this game build is not the one I know, so nothing is changed");
+    HANDLE thread = CreateThread(NULL, 0, hookThread, NULL, 0, NULL);
+    if (thread) CloseHandle(thread);
+}
+
+/* says once in the log, and if something is missing also on the screen, how it went; 0 while the game can't say */
+static int report(void) {
+    static const char* problem;
+    static int told;
+    if (!told) {
+        const int lists = listsInShop();
+        char files[128];
+        if (lists < 0) return 0;
+        told = 1;
+        if (g_failed) { say("durability: NOT COMPLETE, these lists were not as expected: %s", filesIn(g_failed, files, sizeof files)); problem = "Some of the Durability parts could not be added. ViceHook.log in the mods folder says more."; }
+        if (g_there) say("durability: %s had the rows already: files of an older version of this mod are still in the mods folder. They are not needed any more", filesIn(g_there, files, sizeof files));
+        if (lists == TABS) say("durability: the car shop has all six lists");
+        else { say("durability: the car shop has %d of the six lists", lists); problem = "The Durability tab is not complete. ViceHook.log in the mods folder says more."; }
+    }
+    if (!problem) return 1;
+    static int asked;
+    if (hudHint("Reinforced Vehicle Parts", problem, 20.0f)) return 1;
+    if (++asked < 3) return 0;                               /* the game's own message box may not be there yet */
+    char line[200];
+    snprintf(line, sizeof line, "Reinforced Vehicle Parts: %s", problem);
+    showNotification(line);                                  /* in some launchers it never is: then ViceHook's own message */
+    return 1;
 }
 
 static void scriptMain(void) {
-    if (!g_charge) takeCharge();
+    if (!g_charge) takeCharge();                             /* after a reload of the plugins the old copy is gone by now */
     if (!g_charge) for (;;) scriptWait(60000);
-    char line[256], missing[128];
-    int named = 0, complained = 0, looks = 0, tell = 0;
-    for (;;) {
+    int named = 0, complained = 0, reported = 0;
+    for (int looks = 0;; looks++) {
         int given = 0;
         const int failed = giveNames(&given);
-        if (!failed && given) { snprintf(line, sizeof line, "durability: %d names %s", given, named ? "were gone and are set again" : "set"); logLine(line); }
+        if (failed && !g_ownNames && looks >= 2) {           /* a launcher may have changed the function after the start */
+            size_t size = 0; char* game = (char*)getGameImage(&size);
+            if (game && size > TEXT_RVA + sizeof TEXT_BYTES && hookNames(game)) { scriptWait(100); continue; }
+        }
+        if (!failed && !named && g_ownNames) say("durability: the game reads all %d names", (int)TEXT_COUNT);
+        else if (!failed && given) say("durability: %d names %s", given, named ? "were gone and are set again" : "set");
         if (!failed) named = 1;
         else if (!complained && looks >= 15) {
             complained = 1;
-            snprintf(line, sizeof line, "durability: %d names could not be set, so they are blank in the shop. Too many mods may set texts; a newer ViceHook takes more", failed);
-            logLine(line);
+            say("durability: %d names could not be set, so they are blank in the shop. Too many mods may set texts; a newer ViceHook takes more", failed);
         }
-        if (looks >= 0 && ++looks > 2) {   /* the first seconds are the game's own start */
-            const int there = tabsInShop(missing, sizeof missing);
-            if (there == TAB_COUNT) { logLine("durability: the car shop has all six parts"); looks = -1; }
-            else if (there >= 0) {
-                snprintf(line, sizeof line, "durability: MISSING in the car shop: %s. The game did not load this mod's files", missing);
-                logLine(line);
-                looks = -1; tell = 1;
-            } else if (looks > 90) { logLine("durability: the car shop's list was not readable"); looks = -1; }
-        }
-        if (tell && hudHint("Reinforced Vehicle Parts", "The Durability tab is missing: the game didn't load this mod's files. Run the mod's install.bat again. Another mod that changes the shops can cause this too.", 20.0f)) tell = 0;
+        if (!reported && looks > 2) reported = report();     /* the first seconds are the game's own start */
         logCrash();
+        logGlass();
         scriptWait(2000);
     }
 }
 
-__declspec(dllexport) void ViceHookOnLoad(void) { takeCharge(); }
+__declspec(dllexport) void ViceHookOnLoad(void) {}
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     (void)reserved;
-    if (reason == DLL_PROCESS_ATTACH) g_module = module;
-    if (reason == DLL_PROCESS_ATTACH) scriptRegister(module, scriptMain);
+    if (reason == DLL_PROCESS_ATTACH) { g_module = module; takeCharge(); scriptRegister(module, scriptMain); }
     else if (reason == DLL_PROCESS_DETACH) {
         scriptUnregister(module);
         if (g_charge) CloseHandle(g_charge);                 /* so the copy after a plugin reload can take over */
+        if (g_inCrash != TLS_OUT_OF_INDEXES) TlsFree(g_inCrash);
     }
     return TRUE;
 }
