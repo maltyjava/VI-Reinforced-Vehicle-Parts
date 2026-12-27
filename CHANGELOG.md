@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.12.4 (2026-12-27)
+
+**The mod works with VISE now**, on its own or together with ViceHook, whichever you install first.
+
+### Fixed
+
+- **With VISE installed, the mod did nothing:** no Durability tab, no stronger metal and no window fixes. The log said "the
+  game could not be hooked". VISE brings its own `ViceHook.dll`, which can't change the game for other mods. If that one is in
+  use, the mod now uses VISE's own functions.
+- The names in the shop also work next to VISE now, whichever `ViceHook.dll` is in use.
+
+### Changed
+
+- You need VISE 0.9.9 or newer, **or** ViceHook 0.29.2 or newer, not both. The installer only offers to download ViceHook if
+  you have neither.
+- The installer puts a second copy of `crumple.asi` in the `plugins` folder beside the launcher's program, where VISE looks.
+  It does this without VISE too, so you can add VISE later. Only one copy does the work, and `uninstall.bat` removes both.
+- The installer no longer warns about VISE or asks whether to go on. It still stops if VISE is older than 0.9.9.
+- If VISE is there but its copy of the mod is missing, a message in the game says so.
+
+### Updating
+
+Close the game and the launcher, and run the new `install.bat`. Parts you already bought stay on your cars.
+
+### Tested, and not tested
+
+- Tested in the game on LMB 0.8.1 with VISE 1.0.1: the tab, all names, braced metal, and bulletproof windows in crashes. The
+  windscreen also kept someone in the car, which 0.12.3 had not shown in the game yet.
+- A build just before this one was tested in the game with the real ViceHook 0.33.0 next to VISE.
+- Checked only outside the game: 13 combinations of VISE 1.0.1 and ViceHook 0.29.2, 0.33.0 and 0.34.0, in different load orders.
+- Not tested in the game: VODKA, larp, LMB 0.9 with this version, VISE 0.9.9, and Leonida Outfitters.
+
 ## 0.12.3 (2026-12-26)
 
 **The mod no longer changes any game files.** It is one small plugin now, which adds the Durability tab while the game loads.

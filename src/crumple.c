@@ -15,10 +15,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include "main.h"
+#include "hosts.h"
 #include "tables.h"
 #include "parts.h"
 
-#define VERSION "0.12.3"
+#define VERSION "0.12.4"
 #define STEP_RVA 0x10720B0u
 #define FIX_RVA 0x4E95360u   /* turns the references of a file that was read into addresses, in place */
 #define COPY_RVA 0x1B164C0u  /* the same for a file with another layout: reads it into new memory */
@@ -33,11 +34,6 @@
 #define SHARE 0.5f        /* how much of each new bend stays in reinforced metal */
 #define BRACED_SHARE 0.25f
 
-static void say(const char* f, ...) {
-    char line[400]; va_list a; va_start(a, f); vsnprintf(line, sizeof line, f, a); va_end(a);
-    logLine(line);
-}
-
 static const uint8_t EXPECTED[64] = {
     0x41,0x57,0x41,0x56,0x41,0x54,0x56,0x57,0x53,0x48,0x83,0xEC,0x58,0xC5,0xF8,0x29,0x74,0x24,0x40,0x48,0x8B,0x41,0x40,0x4C,0x8B,0x49,0x08,0x48,0x8B,0x11,0x4C,0x8B,
     0x79,0x38,0x4C,0x8B,0x61,0x28,0x4C,0x89,0xC6,0xC5,0xF8,0x28,0xF1,0x4C,0x8D,0x71,0x48,0x48,0x8B,0x38,0x48,0x8D,0x41,0x10,0x4D,0x85,0xC9,0x4C,0x0F,0x44,0xC8,0x66};
@@ -47,7 +43,6 @@ static Step g_original;
 /* what the crashes did, for the log: in millionths, added up from the physics steps until the script writes the line */
 static volatile LONG64 g_wanted, g_kept, g_other, g_lastBend;
 static volatile LONG g_ours, g_braced, g_blocks;
-static HMODULE g_module;
 
 /* how much one step bent a block: the largest change of its corners */
 static float newBend(const float* before, const float* now) {
@@ -147,7 +142,7 @@ static int intact(const char* at, const uint8_t* bytes, size_t size) {
     return size <= sizeof have && memRead(at, have, size) && !memcmp(have, bytes, size);
 }
 static int hookOne(char* game, uint32_t rva, const void* detour, void* original, const uint8_t* bytes, int size) {
-    return hookInstall(g_module, game + rva, (void*)(uintptr_t)detour, (void**)original, bytes, size);
+    return makeHook(game, rva, detour, original, bytes, size);
 }
 #include "glass.h"
 
@@ -203,12 +198,22 @@ static void* findText(uint64_t* table, uint32_t label, uint8_t exact, uint64_t* 
     }
     return g_lookup(table, label, exact, found);
 }
-/* only where another program's jump is at the start and the rest is the function I know; refused if ViceHook has it already */
+/* Is another program's jump at the start, and the rest the function I know? The jump is 5 bytes (LMB 0.9) or 14 (VISE, which also
+ * fills up to the end of the 16 bytes it moves, or leaves those two as they were). */
+static int jumpedOver(const uint8_t* have, size_t size) {
+    static const uint8_t FAR_JUMP[6] = {0xFF,0x25,0,0,0,0};
+    if (have[0] == 0xE9) return !memcmp(have + 5, TEXT_BYTES + 5, size - 5);
+    if (memcmp(have, FAR_JUMP, sizeof FAR_JUMP) || memcmp(have + 16, TEXT_BYTES + 16, size - 16)) return 0;
+    return (have[14] == 0x90 && have[15] == 0x90) || !memcmp(have + 14, TEXT_BYTES + 14, 2);
+}
+/* only there; refused if ViceHook has it already */
 static int hookNames(char* game) {
     static const void* calls[16];
     uint8_t have[64];
     if (g_ownNames) return 1;
-    if (!memRead(game + TEXT_RVA, have, sizeof have) || have[0] != 0xE9 || memcmp(have + 5, TEXT_BYTES + 5, sizeof have - 5)) return 0;
+    if (!memRead(game + TEXT_RVA, have, sizeof have)) return 0;
+    /* VISE's hooks can't go on top of another jump. It sets the names itself then, so this is only for when it doesn't hook the function */
+    if (g_kind == VISES ? memcmp(have, TEXT_BYTES, sizeof have) != 0 : !jumpedOver(have, sizeof have)) return 0;
     for (int i = 0; i < 16; i++) calls[i] = (const void*)(uintptr_t)(i == 1 ? entryText : entryNo);
     for (int i = 0; i < TEXT_COUNT; i++) {
         const size_t n = strlen(TEXTS[i].text) + 1;
@@ -218,16 +223,48 @@ static int hookNames(char* game) {
         g_entries[i].calls = calls;
         g_labels[i] = hashOf(TEXTS[i].label);
     }
-    if (hookInstall(g_module, game + TEXT_RVA, (void*)(uintptr_t)findText, (void**)(void*)&g_lookup, have, (int)sizeof have) <= 0) return 0;
+    if (makeHook(game, TEXT_RVA, (const void*)findText, &g_lookup, have, (int)sizeof have) <= 0) return 0;
     InterlockedExchange(&g_ownNames, 1);
-    say("durability: ViceHook can't set names in this launcher, so this plugin does it itself");
+    say("durability: %s can't set names in this launcher, so this plugin does it itself", g_kind == VISES ? "VISE" : "ViceHook");
     return 1;
+}
+
+/* Does the game get this text for this label? Asks the way the game does. Only for a label that a hook answers for: the game's
+ * own part of the function wants a lock first. */
+static int gameReads(uint32_t label, const char* text) {
+    size_t size = 0; char* game = (char*)getGameImage(&size);
+    uint8_t first = 0;
+    if (!game || size <= TEXT_RVA + sizeof TEXT_BYTES || !memRead(game + TEXT_RVA, &first, 1) || (first != 0xE9 && first != 0xFF)) return 0;
+    uint64_t table = 0xFFFFFFFEA5B67FD4ull, found = 0;
+    _Alignas(16) char record[64] = {0};
+    const TextEntry* entry = ((Lookup)(void*)(game + TEXT_RVA))(&table, label, 1, &found);
+    if (!entry) return 0;
+    ((int64_t (*)(const TextEntry*, int, char*))(uintptr_t)entry->calls[1])(entry, 0, record);
+    const char* got = *(const char**)(record + 0x18);
+    return got && !strcmp(got, text);
+}
+/* the same as giveNames, when VISE's ViceHook.dll is the one in use */
+static vise_status_t g_textStatus;                           /* VISE's last answer to a name that couldn't be set */
+static int giveNamesVise(int* given) {
+    static char ours[TEXT_COUNT];                            /* VISE answers for these labels */
+    int failed = 0;
+    for (int i = 0; i < TEXT_COUNT; i++) {
+        const uint32_t label = hashOf(TEXTS[i].label);
+        if ((g_ownNames || ours[i]) && gameReads(label, TEXTS[i].text)) continue;
+        if (g_ownNames) { failed++; continue; }
+        const vise_status_t st = viseText(label, TEXTS[i].text);
+        if (st == VISE_OK) ours[i] = 1;
+        if (st == VISE_OK && gameReads(label, TEXTS[i].text)) ++*given;
+        else { failed++; g_textStatus = st; }
+    }
+    return failed;
 }
 
 /* sets the names that aren't there, and returns how many couldn't be set */
 static int giveNames(int* given) {
     char now[512];
     int failed = 0;
+    if (g_kind == VISES) return giveNamesVise(given);
     for (int i = 0; i < TEXT_COUNT; i++) {
         const uint32_t label = hashOf(TEXTS[i].label);
         now[0] = 0;
@@ -268,8 +305,9 @@ static void logCrash(void) {
 
 /* ---- start ------------------------------------------------------------------------------------------------------------
  * The hooks have to be there before the game reads its lists, about a minute before the first script runs. So a thread
- * makes them as soon as this plugin is loaded. Some launchers (larp, LMB) load the files in the mods folder too, so there
- * can be two copies: the first one takes charge and the other stays quiet. */
+ * makes them as soon as this plugin has what it needs (tryStart). There can be more than one copy of it: some launchers
+ * (larp, LMB) load the files in the mods folder too, and VISE loads the one in its plugins folder. The first one that can
+ * make hooks takes charge and the others stay quiet. */
 static HANDLE g_charge;
 static void hookGame(void) {
     size_t size = 0; char* game = NULL;
@@ -287,14 +325,14 @@ static void hookGame(void) {
      * lists more than 10 seconds later. */
     int tab = 0, dents = 0, glass = 0;                                  /* 0 not yet, 1 hooked, -1 it can't be */
     const ULONGLONG start = GetTickCount64();
-    while (!tab || !dents || !glass) {
+    while ((!tab || !dents || !glass) && !g_stopped) {
         if (!tab && intact(game + COPY_RVA, COPY_BYTES, sizeof COPY_BYTES) && intact(game + FIX_RVA, FIX_BYTES, sizeof FIX_BYTES)) {
             /* the copying reader first: files are only read once both are known */
             const int copy = hookOne(game, COPY_RVA, (const void*)copyAndAdd, &g_copy, COPY_BYTES, (int)sizeof COPY_BYTES);
             if (copy > 0) {
                 tab = hookOne(game, FIX_RVA, (const void*)fixAndAdd, &g_fix, FIX_BYTES, (int)sizeof FIX_BYTES) > 0 ? 1 : -1;
-                if (tab > 0) { say("durability: version " VERSION " is ready after %d ms, waiting for the game's lists", (int)(GetTickCount64() - start)); hookNames(game); }
-                else hookRemove(copy);
+                if (tab > 0) { say("durability: version " VERSION " is ready after %d ms, waiting for the game's lists", (int)(GetTickCount64() - start)); if (g_kind == REAL) hookNames(game); }
+                else undoHook(copy);
             }
         }
         if (!dents && intact(game + STEP_RVA, EXPECTED, sizeof EXPECTED) && hookOne(game, STEP_RVA, (const void*)crumpleStep, &g_original, EXPECTED, (int)sizeof EXPECTED) > 0) {
@@ -309,51 +347,134 @@ static void hookGame(void) {
     if (!dents) say("crumple: the game could not be hooked, so dents are the game's own");
     if (!glass) reportGlass();
 }
-static DWORD WINAPI hookThread(LPVOID unused) {
-    (void)unused;
-    HMODULE self = NULL;                                     /* the plugin stays loaded as long as this runs */
-    const BOOL held = GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCSTR)(uintptr_t)hookThread, &self);
+/* starts a thread; the plugin stays loaded as long as it runs, from now on */
+static void startThread(LPTHREAD_START_ROUTINE run) {
+    HMODULE self = NULL;
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCSTR)(uintptr_t)run, &self)) return;
+    HANDLE thread = CreateThread(NULL, 0, run, self, 0, NULL);
+    if (thread) CloseHandle(thread); else FreeLibrary(self);
+}
+static DWORD WINAPI hookThread(LPVOID self) {
     hookGame();
-    if (held) FreeLibraryAndExitThread(self, 0);
-    return 0;
+    FreeLibraryAndExitThread((HMODULE)self, 0);
+}
+static const char* chargeName(void) {
+    static char name[64];
+    snprintf(name, sizeof name, "Local\\vi-reinforced-parts-%lu", (unsigned long)GetCurrentProcessId());
+    return name;
 }
 static void takeCharge(void) {
-    char name[64];
-    snprintf(name, sizeof name, "Local\\vi-reinforced-parts-%lu", (unsigned long)GetCurrentProcessId());
+    const char* name = chargeName();
     HANDLE charge = CreateEventA(NULL, TRUE, FALSE, name);
     if (!charge || GetLastError() == ERROR_ALREADY_EXISTS) { if (charge) CloseHandle(charge); return; }
     g_charge = charge;
-    HANDLE thread = CreateThread(NULL, 0, hookThread, NULL, 0, NULL);
-    if (thread) CloseHandle(thread);
+    startThread(hookThread);
 }
 
+/* called whenever something is new: this file was loaded, ViceHook.dll is there, or VISE gave its functions */
+static void scriptMain(void);
+static SRWLOCK g_door = SRWLOCK_INIT;
+static void tryStart(void) {
+    static int registered;
+    AcquireSRWLockExclusive(&g_door);
+    if (!g_stopped && bindViceHook()) {
+        if (!registered) { registered = 1; scriptRegister(g_module, scriptMain); }
+        if (!g_charge && (g_kind == REAL || g_vise)) takeCharge();
+    }
+    ReleaseSRWLockExclusive(&g_door);
+}
+static DWORD WINAPI waitForViceHook(LPVOID self) {
+    const ULONGLONG start = GetTickCount64();
+    while (!g_kind && !g_stopped && GetTickCount64() - start < 120000) { Sleep(5); tryStart(); }
+    if (!g_kind) say("durability: ViceHook was not loaded or is too old, so this mod does nothing. Run its installer again");  /* in vise.log, if at all */
+    FreeLibraryAndExitThread((HMODULE)self, 0);
+}
+
+/* VISE loads the plugins in its plugins folder and gives each one its functions here. ViceHook does the same for the plugins
+ * it loads, with functions of its own; those aren't needed. */
+VISE_PLUGIN_EXPORT vise_status_t VISE_CALL vise_plugin_init(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
+    if (!host || !info || host->abi_major != 1) return VISE_ERR_ABI_MISMATCH;
+    memset(info, 0, sizeof *info);
+    info->size = sizeof *info; info->abi_major = 1;
+    info->abi_minor = host->abi_minor < 6 ? host->abi_minor : 6;
+    info->name = view("Reinforced Vehicle Parts"); info->version = view(VERSION); info->author = view("maltyjava");
+    HMODULE from = moduleOf((const void*)(uintptr_t)host->log), viceHook = GetModuleHandleW(L"ViceHook.dll");
+    if (from && from == viceHook) return VISE_OK;
+    int32_t hooks = 0;
+    if (host->abi_minor < 6 || host->size < offsetof(vise_host_api_v1, unregister_hook) + sizeof(void*)
+        || host->query_capability(host->ctx, view("hooks"), &hooks) != VISE_OK || !hooks) {
+        host->log(host->ctx, VISE_LOG_ERROR, view("Reinforced Vehicle Parts: this VISE can't make hooks. Update VISE"));
+        return VISE_ERR_NOT_SUPPORTED;
+    }
+    g_vise = host;
+    tryStart();
+    return VISE_OK;
+}
+/* VISE ends this copy: the game is closing, or a new copy takes over. VISE has taken its hooks back; hooks of the real ViceHook
+ * stay, and so does this copy then. The file stays loaded either way, because the game may still use what it made. */
+VISE_PLUGIN_EXPORT void VISE_CALL vise_plugin_shutdown(const vise_host_api_v1* host) {
+    HMODULE self;
+    if (!host || host != g_vise) return;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, (LPCSTR)(uintptr_t)scriptMain, &self);
+    AcquireSRWLockExclusive(&g_door);
+    if (!(g_kind == REAL && g_charge)) {
+        g_stopped = 1;
+        if (g_kind) scriptUnregister(g_module);
+        if (g_charge) { CloseHandle(g_charge); g_charge = NULL; }
+    }
+    g_vise = NULL;
+    ReleaseSRWLockExclusive(&g_door);
+}
+
+/* a message on the screen; 0 while the game can't show it */
+static int tell(const char* text) {
+    static int asked;
+    if (hudHint("Reinforced Vehicle Parts", text, 20.0f)) return 1;
+    if (++asked < 3) return 0;                               /* the game's own message box may not be there yet */
+    char line[200];
+    snprintf(line, sizeof line, "Reinforced Vehicle Parts: %s", text);
+    showNotification(line);                                  /* in some launchers it never is: then ViceHook's own message */
+    return 1;
+}
 /* says once in the log, and if something is missing also on the screen, how it went; 0 while the game can't say */
 static int report(void) {
-    static const char* problem;
+    static char problem[160];
     static int told;
     if (!told) {
         const int lists = listsInShop();
         char files[128];
-        if (lists < 0) return 0;
+        const int seen = __builtin_popcount((unsigned)(g_added | g_there));
+        if (lists < 0 && g_kind != VISES) return 0;          /* VISE's ViceHook can't look in the shop: then what the game has read counts */
         told = 1;
-        if (g_failed) { say("durability: NOT COMPLETE, these lists were not as expected: %s", filesIn(g_failed, files, sizeof files)); problem = "Some of the Durability parts could not be added. ViceHook.log in the mods folder says more."; }
+        if (g_failed) { say("durability: NOT COMPLETE, these lists were not as expected: %s", filesIn(g_failed, files, sizeof files)); snprintf(problem, sizeof problem, "Some of the Durability parts could not be added. %s says more.", logName()); }
         if (g_there) say("durability: %s had the rows already: files of an older version of this mod are still in the mods folder. They are not needed any more", filesIn(g_there, files, sizeof files));
         if (lists == TABS) say("durability: the car shop has all six lists");
-        else { say("durability: the car shop has %d of the six lists", lists); problem = "The Durability tab is not complete. ViceHook.log in the mods folder says more."; }
+        else if (lists < 0 && seen == TABS) say("durability: the game has read all six lists with the mod's rows");
+        else if (lists < 0) { say("durability: the game has read %d of the six lists with the mod's rows", seen); snprintf(problem, sizeof problem, "The Durability tab is not complete. %s says more.", logName()); }
+        else { say("durability: the car shop has %d of the six lists", lists); snprintf(problem, sizeof problem, "The Durability tab is not complete. %s says more.", logName()); }
     }
-    if (!problem) return 1;
-    static int asked;
-    if (hudHint("Reinforced Vehicle Parts", problem, 20.0f)) return 1;
-    if (++asked < 3) return 0;                               /* the game's own message box may not be there yet */
-    char line[200];
-    snprintf(line, sizeof line, "Reinforced Vehicle Parts: %s", problem);
-    showNotification(line);                                  /* in some launchers it never is: then ViceHook's own message */
-    return 1;
+    return !problem[0] || tell(problem);
+}
+
+/* this copy can't make hooks: another one should be in charge. If none is after a while, the player gets to know why */
+static void standBy(void) {
+    for (int waited = 0; !g_charge; waited++) {
+        if (waited >= 60 && waited < 90 && g_kind == VISES) {
+            HANDLE other = OpenEventA(SYNCHRONIZE, FALSE, chargeName());
+            if (other) { CloseHandle(other); waited = 90; }
+            else {
+                if (waited == 60) say("durability: VISE runs in this launcher, but this mod is not in VISE's plugins folder, so it does nothing");
+                if (tell("VISE needs its own copy of this mod. Close the game and run the mod's installer again.")) waited = 90;
+            }
+        }
+        scriptWait(waited < 90 ? 1000 : 60000);
+        tryStart();
+    }
 }
 
 static void scriptMain(void) {
-    if (!g_charge) takeCharge();                             /* after a reload of the plugins the old copy is gone by now */
-    if (!g_charge) for (;;) scriptWait(60000);
+    if (!g_charge) tryStart();                               /* after a reload of the plugins the old copy is gone by now */
+    if (!g_charge) standBy();
     int named = 0, complained = 0, reported = 0;
     for (int looks = 0;; looks++) {
         int given = 0;
@@ -362,12 +483,13 @@ static void scriptMain(void) {
             size_t size = 0; char* game = (char*)getGameImage(&size);
             if (game && size > TEXT_RVA + sizeof TEXT_BYTES && hookNames(game)) { scriptWait(100); continue; }
         }
-        if (!failed && !named && g_ownNames) say("durability: the game reads all %d names", (int)TEXT_COUNT);
+        if (!failed && !named && (g_ownNames || g_kind == VISES)) say("durability: the game reads all %d names", (int)TEXT_COUNT);
         else if (!failed && given) say("durability: %d names %s", given, named ? "were gone and are set again" : "set");
         if (!failed) named = 1;
         else if (!complained && looks >= 15) {
             complained = 1;
-            say("durability: %d names could not be set, so they are blank in the shop. Too many mods may set texts; a newer ViceHook takes more", failed);
+            if (g_kind == VISES) say("durability: %d names could not be set through VISE (%s), so they are blank in the shop", failed, vise_status_name(g_textStatus));
+            else say("durability: %d names could not be set, so they are blank in the shop. Too many mods may set texts; a newer ViceHook takes more", failed);
         }
         if (!reported && looks > 2) reported = report();     /* the first seconds are the game's own start */
         logCrash();
@@ -379,10 +501,13 @@ static void scriptMain(void) {
 __declspec(dllexport) void ViceHookOnLoad(void) {}
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
-    (void)reserved;
-    if (reason == DLL_PROCESS_ATTACH) { g_module = module; takeCharge(); scriptRegister(module, scriptMain); }
-    else if (reason == DLL_PROCESS_DETACH) {
-        scriptUnregister(module);
+    if (reason == DLL_PROCESS_ATTACH) {
+        g_module = module;
+        tryStart();
+        if (!g_kind) startThread(waitForViceHook);           /* it comes later */
+    }
+    else if (reason == DLL_PROCESS_DETACH && !reserved) {    /* not when the game closes: ViceHook may be gone already */
+        if (g_kind && !g_stopped) scriptUnregister(module);
         if (g_charge) CloseHandle(g_charge);                 /* so the copy after a plugin reload can take over */
         if (g_inCrash != TLS_OUT_OF_INDEXES) TlsFree(g_inCrash);
     }
