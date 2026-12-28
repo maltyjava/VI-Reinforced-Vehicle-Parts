@@ -45,7 +45,8 @@ lists, the plugin adds its own rows to them in memory.
 | Launcher | State |
 |---|---|
 | LMB 0.8 | Works, tested with 0.8.1 and VISE 1.0.1. |
-| Tequila 0.7 | Works. Tested with 0.7.2, once with VISE 1.2.0 and once with ViceHook 0.34.0, not with both together. |
+| Tequila 0.8 | Works. Tested with 0.8.0, with VISE 1.2.0 and ViceHook 0.36.0 together. |
+| Tequila 0.7 | Works. Tested with 0.7.2, once with VISE 1.2.0 and once with ViceHook 0.34.0. |
 | VODKA | Should work, also with VISE. Not tested in the game yet. |
 | LMB 0.9 | Works. An earlier version was tested in the game with 0.9.0, and what is new since then only outside the game. |
 | larp and others | Should work, not tested. |
@@ -125,8 +126,9 @@ tells you if it finds the real one in that folder.
 mods folder. The mod can't always warn you about this, because VISE's installer may have moved its file.
 
 **Both at once:** VISE says it works beside ViceHook since 0.9.9. This mod was tested that way on LMB, with VISE 1.0.1 and ViceHook
-0.33.0, but not on Tequila or VODKA yet. If the game crashes with both, close it and take `ViceHook.dll` out of the `mods` folder.
-The mod then runs on VISE. With a VISE older than 0.9.9, the two could crash the game together, so the installer stops.
+0.33.0, and in one short run on Tequila 0.8.0, with VISE 1.2.0 and ViceHook 0.36.0. VODKA is not tested yet. If the game crashes with
+both, close it and take `ViceHook.dll` out of the `mods` folder. The mod then runs on VISE. With a VISE older than 0.9.9, the two could
+crash the game together, so the installer stops.
 
 ## Languages
 
@@ -206,10 +208,12 @@ user name in them.
   bullet marks afterwards.
 - Tested: with VISE 1.0.1, both through VISE's own functions and with the real ViceHook 0.33.0 beside it. The test with
   ViceHook was done with a build just before the released one.
+- Tested: 0.13.3 on Tequila 0.8.0, with VISE 1.2.0 and the real ViceHook 0.36.0 together, in one run of about two minutes. The tab
+  and all names were there, braced metal kept a quarter of the dent, and the bulletproof windows stayed whole.
 - Tested: on Tequila 0.7.2, once with VISE 1.2.0 (with the texts in French) and once with ViceHook 0.34.0. These tests were done
   with a build before the released one.
 - Tested: the bulletproof windscreen kept someone in the car who would have been thrown out.
-- Not tested yet: hard side and rear crashes, other cars, ViceHook 0.36.0, and the languages other than English and French.
+- Not tested yet: hard side and rear crashes, other cars, VODKA, and the languages other than English and French.
 - **Very large vehicles:** the plugin leaves vehicles with more than 40 metal blocks alone. A normal car has about 30.
   Vehicles over the limit include the Contender, Marshall, Sandking, Bison 3800, Wastelander, Journey, Boxville, tow
   trucks and buses. They can still be fitted with the parts, but their dents stay as big as without them.

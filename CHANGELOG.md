@@ -32,9 +32,11 @@ you gave it Tequila's own folder instead of its mods folder.
 
 - Checked outside the game: every language, choosing one, and files of your own, also broken ones. Also the installer with and
   without VISE and with several versions of ViceHook, and when the window shows up.
+- Tested in the game: this version on Tequila 0.8.0, with VISE 1.2.0 and the real ViceHook 0.36.0 together, in one run of about two
+  minutes. The mod ran on the real ViceHook. This was tested after the release, so the changelog in the zip doesn't have it.
 - Tested in the game: French, with Windows in French, on Tequila 0.7.2 with VISE 1.2.0. That was the test build 0.13.0.
-- Not tested in the game yet: this build itself, the other translations, which letters the game's fonts have, the window
-  about ViceHook, and ViceHook 0.36.0 (the newest one now). No native speaker has checked the translations yet.
+- Not tested in the game yet: the other translations, which letters the game's fonts have, and the window about ViceHook. No native
+  speaker has checked the translations yet.
 
 ## 0.12.4 (2026-12-27)
 
