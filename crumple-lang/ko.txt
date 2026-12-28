@@ -1,0 +1,86 @@
+# VI - Reinforced Vehicle Parts: Korean (한국어)
+# Not checked by a native speaker yet. To correct something, change this file on GitHub and open a pull request.
+#
+# These texts are built into crumple.asi. To try a change in the game first, put this file in a folder crumple-lang beside
+# crumple.asi: the texts in it then replace the built-in ones. Save it as UTF-8 and start the game again.
+#  - Change only what is after the = sign. The line with # above each one is the English text.
+#  - A text can have 240 bytes at most. Of the letters, all Korean ones count as three.
+#  - A line you leave out, or leave empty after the = sign, keeps the built-in text.
+#  - {log} becomes the name of the log file.
+# For another language, copy this file and name it by the language's code (nl.txt, or es-MX.txt for one country).
+#
+# The game may not have these letters when it is in another language itself. So a player with Windows in this language still gets
+# English, until this file is in that folder or a file language.txt there says ko.
+
+# ---- the tab and its lists ----
+
+# Durability
+durability_tab = 내구성
+# Front Bumper
+durability_tab_bumper_f = 앞 범퍼
+# Rear Bumper
+durability_tab_bumper_r = 뒤 범퍼
+# Panels
+durability_tab_sides = 측면 패널
+# Bulletproof Windows
+durability_tab_windows = 방탄 유리창
+# Bulletproof Tyres
+durability_tab_tyres = 방탄 타이어
+# Reinforced Chassis
+durability_tab_armour = 강화 섀시
+
+# ---- the reinforced parts ----
+
+# Reinforced Front Bumper
+durability_bumper_f = 강화 앞 범퍼
+# Stronger metal in the front third of the car. Less crumpling and wheel bending in front-end crashes.
+durability_bumper_f_desc = 차량 앞쪽 3분의 1의 금속을 강화합니다. 정면 충돌 시 차체가 덜 찌그러지고 바퀴가 덜 휩니다.
+# Reinforced Rear Bumper
+durability_bumper_r = 강화 뒤 범퍼
+# Stronger metal in the rear third of the car. Less crumpling and wheel bending in rear-end crashes.
+durability_bumper_r_desc = 차량 뒤쪽 3분의 1의 금속을 강화합니다. 후방 충돌 시 차체가 덜 찌그러지고 바퀴가 덜 휩니다.
+# Reinforced Panels
+durability_sides = 강화 측면 패널
+# Stronger metal along both sides, around the doors. Less crumpling in side impacts.
+durability_sides_desc = 양쪽 문 주변의 금속을 강화합니다. 측면 충돌 시 차체가 덜 찌그러집니다.
+
+# ---- the braced parts: the same places, stronger again ----
+
+# Braced Front Bumper
+durability_braced_f = 초강화 앞 범퍼
+# Braced metal in the front third of the car. Far less crumpling and wheel bending in front-end crashes.
+durability_braced_f_desc = 차량 앞쪽 3분의 1의 금속을 한층 더 강화합니다. 정면 충돌 시 차체가 훨씬 덜 찌그러지고 바퀴가 훨씬 덜 휩니다.
+# Braced Rear Bumper
+durability_braced_r = 초강화 뒤 범퍼
+# Braced metal in the rear third of the car. Far less crumpling and wheel bending in rear-end crashes.
+durability_braced_r_desc = 차량 뒤쪽 3분의 1의 금속을 한층 더 강화합니다. 후방 충돌 시 차체가 훨씬 덜 찌그러지고 바퀴가 훨씬 덜 휩니다.
+# Braced Panels
+durability_braced_s = 초강화 측면 패널
+# Braced metal along both sides, around the doors. Far less crumpling in side impacts.
+durability_braced_s_desc = 양쪽 문 주변의 금속을 한층 더 강화합니다. 측면 충돌 시 차체가 훨씬 덜 찌그러집니다.
+
+# ---- windows, tyres and chassis ----
+
+# Bulletproof Windows
+durability_glass = 방탄 유리창
+# Bulletproof glass. Gunfire does little or no damage to the windows, and they stay whole in crashes.
+durability_glass_desc = 방탄 유리입니다. 총격에도 거의 또는 전혀 손상되지 않으며, 충돌해도 깨지지 않습니다.
+# Bulletproof Tyres
+durability_tyres = 방탄 타이어
+# Bulletproof tyres. Gunfire does little or no damage to the tyres.
+durability_tyres_desc = 방탄 타이어입니다. 총격에도 거의 또는 전혀 손상되지 않습니다.
+# Reinforced Chassis
+durability_armour = 강화 섀시
+# Much less engine damage in crashes. Also protects the body, engine and fuel tank from gunfire. Doesn't reduce crumpling.
+durability_armour_desc = 충돌 시 엔진 손상이 크게 줄어듭니다. 차체, 엔진, 연료 탱크를 총격으로부터 보호합니다. 찌그러짐은 줄어들지 않습니다.
+
+# ---- messages on the screen ----
+
+# Some of the Durability parts could not be added. {log} says more.
+message_parts_missing = 일부 내구성 부품을 추가하지 못했습니다. 자세한 내용은 {log} 파일을 확인하세요.
+# The Durability tab is not complete. {log} says more.
+message_tab_incomplete = 내구성 탭이 완전하지 않습니다. 자세한 내용은 {log} 파일을 확인하세요.
+# VISE needs its own copy of this mod. Close the game and run the mod's installer again.
+message_not_in_vise = VISE에는 이 모드의 별도 사본이 필요합니다. 게임을 종료하고 모드 설치 프로그램을 다시 실행하세요.
+# ViceHook is missing or too old, so this mod does nothing. This can happen after VISE is removed. Close the game and run the mod's installer again.
+message_no_vicehook = ViceHook이 없거나 너무 오래되어 이 모드가 작동하지 않습니다. VISE를 제거한 뒤에 생길 수 있습니다. 게임을 종료하고 모드 설치 프로그램을 다시 실행하세요.

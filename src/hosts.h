@@ -103,7 +103,7 @@ static void undoHook(int id) {
 /* The names, when VISE's ViceHook.dll is the one in use. Its textLabelSet only changes texts the game has already, and says
  * yes to all others too, although they are never shown. New texts go through text_set in VISE's table of game UI functions
  * (docs/ui/c-abi.md there). It has to be called from a script. The table only ever gets longer at its end; this is where
- * text_set is in VISE 0.9.9 to 1.0.1. */
+ * text_set is in VISE 0.9.9 to 1.2.0. */
 enum { UI_VERSION = 4, UI_CONTEXT = 16, UI_TEXT_SET = 616, UI_NEEDED = UI_TEXT_SET + 8 };
 static vise_status_t viseText(uint32_t label, const char* text) {
     static vise_status_t (VISE_CALL* set)(void* ctx, uint32_t label, const char* text);

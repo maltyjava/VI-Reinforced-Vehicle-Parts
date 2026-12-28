@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.13.3 (2026-12-28)
+
+0.13.0 to 0.13.2 were test builds. If you have one, please update: the installer of 0.13.2 could replace VISE's own `ViceHook.dll` if
+you gave it Tequila's own folder instead of its mods folder.
+
+### New
+
+- **12 more languages:** French, German, Italian, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Spanish, Turkish and Chinese
+  (Simplified and Traditional), for the tab, the parts and the messages on the screen ([#4](../../issues/4)). They are in
+  `crumple.asi`, so there are no extra files. The mod follows the language of Windows. Japanese, Korean, Russian and Chinese you
+  choose yourself, because the game may not have their letters when it is in another language.
+- **You can change the texts or add a language** with a text file in a folder `crumple-lang` beside `crumple.asi`, without building the
+  plugin. The README says how.
+- **A window says so when ViceHook is missing**, for example after you took VISE out. Before, the mod just did nothing. It needs a
+  launcher that loads `crumple.asi` itself, as LMB and larp do.
+
+### Changed
+
+- **The installer finds Tequila**, and knows its folder if you type it instead of the mods folder. It does the same for any other
+  launcher that has VISE in it.
+- **The installer adds ViceHook beside VISE too**, if it isn't there, so the mod keeps working when you take VISE out. It still asks
+  first, and with VISE you can say no.
+- The installer downloads the newest ViceHook instead of 0.34.0, and checks it against the SHA-256 published with it.
+- **If you have an older ViceHook, the installer asks whether to update it or keep it.** If yours isn't an official build, Enter keeps
+  it, and if you replace it, the installer keeps a copy.
+- If VISE's installer has put the real ViceHook aside, the installer says where it is.
+- With VISE, the mod is installed even if ViceHook can't be downloaded.
+
+### Tested, and not tested
+
+- Checked outside the game: every language, choosing one, and files of your own, also broken ones. Also the installer with and
+  without VISE and with several versions of ViceHook, and when the window shows up.
+- Tested in the game: French, with Windows in French, on Tequila 0.7.2 with VISE 1.2.0. That was the test build 0.13.0.
+- Not tested in the game yet: this build itself, the other translations, which letters the game's fonts have, the window
+  about ViceHook, and ViceHook 0.36.0 (the newest one now). No native speaker has checked the translations yet.
+
 ## 0.12.4 (2026-12-27)
 
 **The mod works with VISE now**, on its own or together with ViceHook, whichever you install first.

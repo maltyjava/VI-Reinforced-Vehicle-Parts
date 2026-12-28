@@ -1,0 +1,83 @@
+# VI - Reinforced Vehicle Parts: Italian (Italiano)
+# Not checked by a native speaker yet. To correct something, change this file on GitHub and open a pull request.
+#
+# These texts are built into crumple.asi. To try a change in the game first, put this file in a folder crumple-lang beside
+# crumple.asi: the texts in it then replace the built-in ones. Save it as UTF-8 and start the game again.
+#  - Change only what is after the = sign. The line with # above each one is the English text.
+#  - A text can have 240 bytes at most. Of the letters, à and ù count as two.
+#  - A line you leave out, or leave empty after the = sign, keeps the built-in text.
+#  - {log} becomes the name of the log file.
+# For another language, copy this file and name it by the language's code (nl.txt, or es-MX.txt for one country).
+
+# ---- the tab and its lists ----
+
+# Durability
+durability_tab = Resistenza
+# Front Bumper
+durability_tab_bumper_f = Paraurti anteriore
+# Rear Bumper
+durability_tab_bumper_r = Paraurti posteriore
+# Panels
+durability_tab_sides = Pannelli laterali
+# Bulletproof Windows
+durability_tab_windows = Vetri antiproiettile
+# Bulletproof Tyres
+durability_tab_tyres = Pneumatici antiproiettile
+# Reinforced Chassis
+durability_tab_armour = Telaio rinforzato
+
+# ---- the reinforced parts ----
+
+# Reinforced Front Bumper
+durability_bumper_f = Paraurti anteriore rinforzato
+# Stronger metal in the front third of the car. Less crumpling and wheel bending in front-end crashes.
+durability_bumper_f_desc = Metallo più robusto nel terzo anteriore dell'auto. Negli urti frontali la carrozzeria e le ruote si deformano meno.
+# Reinforced Rear Bumper
+durability_bumper_r = Paraurti posteriore rinforzato
+# Stronger metal in the rear third of the car. Less crumpling and wheel bending in rear-end crashes.
+durability_bumper_r_desc = Metallo più robusto nel terzo posteriore dell'auto. Negli urti posteriori la carrozzeria e le ruote si deformano meno.
+# Reinforced Panels
+durability_sides = Pannelli laterali rinforzati
+# Stronger metal along both sides, around the doors. Less crumpling in side impacts.
+durability_sides_desc = Metallo più robusto su entrambi i lati, intorno alle portiere. Negli urti laterali la carrozzeria si deforma meno.
+
+# ---- the braced parts: the same places, stronger again ----
+
+# Braced Front Bumper
+durability_braced_f = Paraurti anteriore ultrarinforzato
+# Braced metal in the front third of the car. Far less crumpling and wheel bending in front-end crashes.
+durability_braced_f_desc = Metallo ultrarinforzato nel terzo anteriore dell'auto. Negli urti frontali la carrozzeria e le ruote si deformano molto meno.
+# Braced Rear Bumper
+durability_braced_r = Paraurti posteriore ultrarinforzato
+# Braced metal in the rear third of the car. Far less crumpling and wheel bending in rear-end crashes.
+durability_braced_r_desc = Metallo ultrarinforzato nel terzo posteriore dell'auto. Negli urti posteriori la carrozzeria e le ruote si deformano molto meno.
+# Braced Panels
+durability_braced_s = Pannelli laterali ultrarinforzati
+# Braced metal along both sides, around the doors. Far less crumpling in side impacts.
+durability_braced_s_desc = Metallo ultrarinforzato su entrambi i lati, intorno alle portiere. Negli urti laterali la carrozzeria si deforma molto meno.
+
+# ---- windows, tyres and chassis ----
+
+# Bulletproof Windows
+durability_glass = Vetri antiproiettile
+# Bulletproof glass. Gunfire does little or no damage to the windows, and they stay whole in crashes.
+durability_glass_desc = Vetro antiproiettile. Gli spari danneggiano poco o per niente i vetri, che restano integri negli incidenti.
+# Bulletproof Tyres
+durability_tyres = Pneumatici antiproiettile
+# Bulletproof tyres. Gunfire does little or no damage to the tyres.
+durability_tyres_desc = Pneumatici antiproiettile. Gli spari li danneggiano poco o per niente.
+# Reinforced Chassis
+durability_armour = Telaio rinforzato
+# Much less engine damage in crashes. Also protects the body, engine and fuel tank from gunfire. Doesn't reduce crumpling.
+durability_armour_desc = Molti meno danni al motore negli incidenti. Protegge dagli spari anche carrozzeria, motore e serbatoio. Non riduce la deformazione.
+
+# ---- messages on the screen ----
+
+# Some of the Durability parts could not be added. {log} says more.
+message_parts_missing = Non è stato possibile aggiungere alcune parti della scheda Resistenza. Maggiori dettagli in {log}.
+# The Durability tab is not complete. {log} says more.
+message_tab_incomplete = La scheda Resistenza è incompleta. Maggiori dettagli in {log}.
+# VISE needs its own copy of this mod. Close the game and run the mod's installer again.
+message_not_in_vise = VISE ha bisogno di una propria copia di questa mod. Chiudi il gioco ed esegui di nuovo il programma di installazione della mod.
+# ViceHook is missing or too old, so this mod does nothing. This can happen after VISE is removed. Close the game and run the mod's installer again.
+message_no_vicehook = ViceHook manca o è troppo vecchio, quindi questa mod non fa nulla. Può succedere dopo aver rimosso VISE. Chiudi il gioco ed esegui di nuovo il programma di installazione della mod.

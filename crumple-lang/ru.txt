@@ -1,0 +1,86 @@
+# VI - Reinforced Vehicle Parts: Russian (Русский)
+# Not checked by a native speaker yet. To correct something, change this file on GitHub and open a pull request.
+#
+# These texts are built into crumple.asi. To try a change in the game first, put this file in a folder crumple-lang beside
+# crumple.asi: the texts in it then replace the built-in ones. Save it as UTF-8 and start the game again.
+#  - Change only what is after the = sign. The line with # above each one is the English text.
+#  - A text can have 240 bytes at most. Of the letters, all Russian ones count as two.
+#  - A line you leave out, or leave empty after the = sign, keeps the built-in text.
+#  - {log} becomes the name of the log file.
+# For another language, copy this file and name it by the language's code (nl.txt, or es-MX.txt for one country).
+#
+# The game may not have these letters when it is in another language itself. So a player with Windows in this language still gets
+# English, until this file is in that folder or a file language.txt there says ru.
+
+# ---- the tab and its lists ----
+
+# Durability
+durability_tab = Прочность
+# Front Bumper
+durability_tab_bumper_f = Передний бампер
+# Rear Bumper
+durability_tab_bumper_r = Задний бампер
+# Panels
+durability_tab_sides = Боковые панели
+# Bulletproof Windows
+durability_tab_windows = Пуленепробиваемые стёкла
+# Bulletproof Tyres
+durability_tab_tyres = Пуленепробиваемые шины
+# Reinforced Chassis
+durability_tab_armour = Усиленное шасси
+
+# ---- the reinforced parts ----
+
+# Reinforced Front Bumper
+durability_bumper_f = Усиленный передний бампер
+# Stronger metal in the front third of the car. Less crumpling and wheel bending in front-end crashes.
+durability_bumper_f_desc = Более прочный металл в передней трети машины. При лобовых ударах кузов и колёса меньше деформируются.
+# Reinforced Rear Bumper
+durability_bumper_r = Усиленный задний бампер
+# Stronger metal in the rear third of the car. Less crumpling and wheel bending in rear-end crashes.
+durability_bumper_r_desc = Более прочный металл в задней трети машины. При ударах сзади кузов и колёса меньше деформируются.
+# Reinforced Panels
+durability_sides = Усиленные боковые панели
+# Stronger metal along both sides, around the doors. Less crumpling in side impacts.
+durability_sides_desc = Более прочный металл по бокам, вокруг дверей. При боковых ударах кузов меньше деформируется.
+
+# ---- the braced parts: the same places, stronger again ----
+
+# Braced Front Bumper
+durability_braced_f = Сверхпрочный передний бампер
+# Braced metal in the front third of the car. Far less crumpling and wheel bending in front-end crashes.
+durability_braced_f_desc = Сверхпрочный металл в передней трети машины. При лобовых ударах кузов и колёса деформируются гораздо меньше.
+# Braced Rear Bumper
+durability_braced_r = Сверхпрочный задний бампер
+# Braced metal in the rear third of the car. Far less crumpling and wheel bending in rear-end crashes.
+durability_braced_r_desc = Сверхпрочный металл в задней трети машины. При ударах сзади кузов и колёса деформируются гораздо меньше.
+# Braced Panels
+durability_braced_s = Сверхпрочные боковые панели
+# Braced metal along both sides, around the doors. Far less crumpling in side impacts.
+durability_braced_s_desc = Сверхпрочный металл по бокам, вокруг дверей. При боковых ударах кузов деформируется гораздо меньше.
+
+# ---- windows, tyres and chassis ----
+
+# Bulletproof Windows
+durability_glass = Пуленепробиваемые стёкла
+# Bulletproof glass. Gunfire does little or no damage to the windows, and they stay whole in crashes.
+durability_glass_desc = Пуленепробиваемые стёкла. Выстрелы почти не повреждают их, а при авариях они остаются целыми.
+# Bulletproof Tyres
+durability_tyres = Пуленепробиваемые шины
+# Bulletproof tyres. Gunfire does little or no damage to the tyres.
+durability_tyres_desc = Пуленепробиваемые шины. Выстрелы почти не повреждают их.
+# Reinforced Chassis
+durability_armour = Усиленное шасси
+# Much less engine damage in crashes. Also protects the body, engine and fuel tank from gunfire. Doesn't reduce crumpling.
+durability_armour_desc = Двигатель гораздо меньше страдает при авариях. Защищает от пуль кузов, мотор и бензобак. Деформацию не уменьшает.
+
+# ---- messages on the screen ----
+
+# Some of the Durability parts could not be added. {log} says more.
+message_parts_missing = Не удалось добавить некоторые детали вкладки «Прочность». Подробности в {log}.
+# The Durability tab is not complete. {log} says more.
+message_tab_incomplete = Вкладка «Прочность» неполная. Подробности в {log}.
+# VISE needs its own copy of this mod. Close the game and run the mod's installer again.
+message_not_in_vise = VISE нужна своя копия этого мода. Закройте игру и снова запустите установщик мода.
+# ViceHook is missing or too old, so this mod does nothing. This can happen after VISE is removed. Close the game and run the mod's installer again.
+message_no_vicehook = ViceHook не найден или устарел, поэтому мод не работает. Так бывает после удаления VISE. Закройте игру и снова запустите установщик.

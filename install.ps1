@@ -1,12 +1,14 @@
 # VI - Reinforced Vehicle Parts: installer
 # Puts the mod's plugin, crumple.asi, in your launcher's mods folder, and a second copy in the plugins folder beside the
-# launcher's program, where VISE looks. That is the whole mod: no game file is read, changed or copied. The plugin needs VISE
-# or ViceHook. With neither, this offers to download ViceHook: only from its author's GitHub release, and only the exact file
-# listed below (checked by SHA-256). Files of older versions of this mod (up to 0.11.4) are taken out.
+# launcher's program, where VISE looks. That is the whole mod: no game file is read, changed or copied. The plugin runs on
+# ViceHook or on VISE. If ViceHook isn't there, this offers to download the newest one, also beside VISE, so that the mod keeps
+# working when VISE is taken out. If an older one is there, this asks whether to update it or keep it. ViceHook comes only from its
+# author's GitHub releases, and is checked against the SHA-256 published with it. Files of older versions of this mod (up to 0.11.4)
+# are taken out.
 param(
   [string]$Mods,       # your launcher's mods folder
   [switch]$Uninstall,
-  [switch]$Yes,        # answer yes to the scan and the download
+  [switch]$Yes,        # answer yes to the scan, and to downloading or updating ViceHook
   [switch]$Force,      # skip the checks for VISE and for a crumple.asi of another mod
   [string]$SearchRoot, # look for launchers here instead of on every drive ("D:\Games;E:\")
   [int]$Depth = 6      # how many folders deep to look
@@ -14,13 +16,15 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Name = 'vi-reinforced-vehicle-parts'
-$Version = '0.12.4'
+$Version = '0.13.3'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-$HookVersion = '0.34.0'  # the ViceHook that is downloaded if there is none
+$HookSite = 'https://github.com/0x000NULL/vicehook/releases'  # the newest ViceHook is downloaded from here
 $HookMinimum = '0.29.2'  # the oldest ViceHook this mod is tested with
 $ViseVersion = '0.9.9'   # the oldest VISE this mod can use; before that, VISE and ViceHook can also crash the game together
-$HookZip = @{ Url = 'https://github.com/0x000NULL/vicehook/releases/download/v0.34.0/ViceHook-0.34.0-windows-x64.zip'; Sha = '08189f38ab1953d3db2ff893494fdfcc9906bdcde581e91ddd4e817b85391940' }
+
+$Programs = 'vodka.exe', 'tequila.exe', 'larp.exe'  # the launchers' programs this looks for
+$ExtraMods = @{}                                     # a mods folder that a launcher has somewhere else, by its program
 
 # ---- small helpers -------------------------------------------------------------------------------------------------
 
@@ -50,13 +54,30 @@ function Select-One([string]$Title, [object[]]$Items, [scriptblock]$Line) {
     Say "Type a number from 0 to $($Items.Count)."
   }
 }
-function Get-Download($What, [string]$Path) {
-  Say "Downloading $($What.Url)"
+function Get-Why($Problem) { $Problem.Exception.GetBaseException().Message.TrimEnd('. ') }
+# the version of the newest ViceHook. What goes wrong here and in Get-Hook is thrown
+function Get-NewestVersion {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  $ask = [Net.WebRequest]::Create("$HookSite/latest"); $ask.Method = 'HEAD'; $ask.AllowAutoRedirect = $false; $ask.Timeout = 30000
+  $answer = $ask.GetResponse(); $to = $answer.Headers['Location']; $answer.Close()  # GitHub answers with the address of the newest one
+  if ("$to" -notmatch '/releases/tag/v(\d+\.\d+\.\d+)$') { throw 'GitHub did not say which version is the newest.' }
+  [version]$Matches[1]
+}
+# downloads this ViceHook, checks it, and puts its ViceHook.dll in this folder
+function Get-Hook([version]$New, [string]$Folder) {
+  $file = "ViceHook-$New-windows-x64.zip"; $url = "$HookSite/download/v$New/$file"
+  Say "Downloading $url"
+  $web = New-Object Net.WebClient
+  $web.DownloadFile($url, "$Folder\hook.zip")
+  if ($web.DownloadString("$url.sha256") -notmatch "^([0-9a-fA-F]{64})\s+\*?$([regex]::Escape($file))\s*$") { throw 'its checksum could not be read, so it was not used.' }
+  if ((Get-Sha "$Folder\hook.zip") -ne $Matches[1]) { throw 'the file is not the expected one (its SHA-256 differs), so it was not used.' }
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $zip = [IO.Compression.ZipFile]::OpenRead("$Folder\hook.zip")
   try {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    (New-Object Net.WebClient).DownloadFile($What.Url, $Path)
-  } catch { Stop-Here "the download failed: $($_.Exception.GetBaseException().Message) Nothing was installed." }
-  if ((Get-Sha $Path) -ne $What.Sha) { Stop-Here 'the downloaded file is not the expected one (its SHA-256 differs), so it was not used. Nothing was installed.' }
+    $entry = $zip.Entries | Where-Object { $_.FullName.Replace('\', '/') -eq 'bin/ViceHook.dll' } | Select-Object -First 1
+    if (-not $entry) { throw 'there is no ViceHook.dll in it.' }
+    [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, "$Folder\ViceHook.dll", $true)
+  } finally { $zip.Dispose() }
 }
 
 # ---- finding the launchers ---------------------------------------------------------------------------------------------
@@ -78,28 +99,39 @@ function Get-ViseVersion([string]$Dir) {
 # is this ViceHook.dll the one that comes with VISE?
 function Test-ViseHook([string]$Path) { (Test-File $Path) -and [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Path)).Contains('vise_compat_vicehook_') }
 
+# the version of this ViceHook.dll, or nothing when it isn't an official build
+function Get-HookVersion([string]$Path) {
+  $info = (Get-Item -LiteralPath $Path).VersionInfo; $v = $null
+  if ($info.ProductName -eq 'ViceHook' -and [version]::TryParse("$($info.FileVersion)", [ref]$v)) { $v }
+}
+
 # The mods folder a launcher program uses: the first of its folders that already has ViceHook, else the first there is,
-# else a new one beside the program. larp keeps its program in "bin" and looks beside that folder first.
+# else a new one beside the program. larp keeps its program in "bin" and looks beside that folder first. Tequila, which is made
+# from VODKA, has a second tequila.exe in "native" that uses the same mods.
 function Get-Launcher([string]$ExePath) {
-  $dir = Split-Path $ExePath; $top = if ((Split-Path $dir -Leaf) -eq 'bin') { Split-Path $dir } else { $dir }
-  $vodka = (Split-Path $ExePath -Leaf) -eq 'vodka.exe'
-  $label = if ($vodka) { 'VODKA' } elseif ((Test-File "$top\lmb.toml") -or (Test-File "$dir\lmb.toml")) { 'LMB (larp-more-better)' } else { 'larp' }
+  $dir = Split-Path $ExePath; $exe = Split-Path $ExePath -Leaf
+  if ($exe -eq 'tequila.exe' -and (Split-Path $dir -Leaf) -eq 'native' -and (Test-File "$(Split-Path $dir)\tequila.exe")) { $dir = Split-Path $dir }
+  $top = if ((Split-Path $dir -Leaf) -eq 'bin') { Split-Path $dir } else { $dir }
+  $label = if ($exe -eq 'vodka.exe') { 'VODKA' } elseif ($exe -eq 'tequila.exe') { 'Tequila' } elseif ((Test-File "$top\lmb.toml") -or (Test-File "$dir\lmb.toml")) { 'LMB (larp-more-better)' } else { 'larp' }
   $list = @(@("$top\mods", "$dir\mods") | Select-Object -Unique | Where-Object { Test-Dir $_ })
-  if ($vodka) { if (Test-Dir $script:VodkaExtra) { $list += $script:VodkaExtra } } elseif (Test-Dir "$env:LOCALAPPDATA\larp") { $list += "$env:LOCALAPPDATA\larp\mods" }
+  if ($exe -ne 'larp.exe') { if (Test-Dir $ExtraMods[$exe]) { $list += $ExtraMods[$exe] } } elseif (Test-Dir "$env:LOCALAPPDATA\larp") { $list += "$env:LOCALAPPDATA\larp\mods" }
   if (Test-Dir $env:LARP_MODS_DIR) { $list += $env:LARP_MODS_DIR }
   $mods = @($list | Where-Object { Test-File "$_\ViceHook.dll" }) + $list + "$top\mods" | Select-Object -First 1
   New-Object PSObject -Property @{ Label = $label; Folder = $top; Mods = Get-Clean $mods; Program = $dir; Vise = Find-Vise $dir, $top }
 }
 function Find-Launchers {
-  $launchers = @(); $script:VodkaExtra = $null
-  # what VODKA's launcher remembers
-  $config = "$env:APPDATA\app.skuza.vodka\launcher-config.json"
-  if (Test-File $config) {
+  $launchers = @(); $remembered = @()
+  # what the launchers of VODKA and Tequila remember: where their program is, and another mods folder
+  foreach ($known in @(@('vodka.exe', 'app.skuza.vodka'), @('tequila.exe', 'app.tequila.launcher'))) {
+    $config = "$env:APPDATA\$($known[1])\launcher-config.json"
+    if (-not (Test-File $config)) { continue }
     try {
       $paths = ([IO.File]::ReadAllText($config) | ConvertFrom-Json).paths
-      if ($paths.modsDir) { $script:VodkaExtra = Get-Clean $paths.modsDir }
+      if ($paths.modsDir) { $ExtraMods[$known[0]] = Get-Clean $paths.modsDir }
+      if ((Test-File $paths.larpExe) -and (Split-Path $paths.larpExe -Leaf) -eq $known[0]) { $remembered += $paths.larpExe }
     } catch { }
   }
+  foreach ($exe in $remembered) { $launchers += Get-Launcher $exe }
   # launchers that keep their mods in the user's own folders
   foreach ($known in @(@('VIctory', $env:VICTORY_HOME, "$env:LOCALAPPDATA\victory"), @('darner', $env:DARNER_HOME, "$env:LOCALAPPDATA\darner"))) {
     $home1 = if (Test-Dir $known[1]) { $known[1] } else { $known[2] }
@@ -119,7 +151,7 @@ function Find-Launchers {
     $dir, $level = $queue.Dequeue()
     if (-not $seen.Add($dir.TrimEnd('\'))) { continue }
     if ([IO.File]::Exists("$dir\game_scarlett_master.exe")) { continue }  # the game's own folder
-    foreach ($exe in 'larp.exe', 'vodka.exe') { if ([IO.File]::Exists("$dir\$exe")) { $launchers += Get-Launcher "$dir\$exe" } }
+    foreach ($exe in $Programs) { if ([IO.File]::Exists("$dir\$exe")) { $launchers += Get-Launcher "$dir\$exe" } }
     if ($level -ge $Depth) { continue }
     try {
       foreach ($sub in (New-Object IO.DirectoryInfo $dir).EnumerateDirectories()) {
@@ -186,7 +218,7 @@ function Remove-OldFiles {
 # ---- what to do ----------------------------------------------------------------------------------------------------
 
 Say "VI - Reinforced Vehicle Parts $Version"
-if (Get-Process -Name larp, larp-znver5, vodka, victory, darner, game_scarlett_master -ErrorAction SilentlyContinue) { Stop-Here 'the game is still running, or your launcher has it open in the background. Close both, wait a few seconds and try again.' }
+if (Get-Process -Name larp, larp-znver5, vodka, tequila, victory, darner, game_scarlett_master -ErrorAction SilentlyContinue) { Stop-Here 'the game is still running, or your launcher has it open in the background. Close both, wait a few seconds and try again.' }
 if (-not $Uninstall -and -not (Test-File "$Here\crumple.asi")) { Stop-Here 'crumple.asi is not next to this installer. Unpack the whole zip first. A virus scanner may also have removed it.' }
 $Launcher = $null
 if (-not $Mods) {
@@ -204,9 +236,15 @@ if (-not $Mods) { $Mods = Read-Host "Your launcher's folder, or its mods folder"
 $Mods = Get-Clean $Mods
 if (-not $Mods) { Stop-Here 'no folder was given. Nothing was changed.' }
 if (Test-File "$Mods\game_scarlett_master.exe") { Stop-Here "$Mods is the game folder. The mods folder belongs to your launcher." }
-foreach ($exe in 'vodka.exe', 'larp.exe', 'bin\larp.exe') { if (-not $Launcher -and (Test-File "$Mods\$exe")) { $Launcher = Get-Launcher "$Mods\$exe"; $Mods = $Launcher.Mods; Say "That is the launcher's own folder. Its mods folder is $Mods" } }
+foreach ($exe in $Programs + 'bin\larp.exe') { if (-not $Launcher -and (Test-File "$Mods\$exe")) { $Launcher = Get-Launcher "$Mods\$exe"; $Mods = $Launcher.Mods; Say "That is the launcher's own folder. Its mods folder is $Mods" } }
+# another launcher's own folder: VISE is in it, beside the program. Its mods folder is in there, or beside "bin"
+if (-not $Launcher -and (Test-File "$Mods\vise_core.dll") -and (Split-Path $Mods -Leaf) -ne 'mods') {
+  $own = $Mods; $Mods = "$own\mods"
+  if ((Split-Path $own -Leaf) -eq 'bin' -and (Test-Dir "$(Split-Path $own)\mods")) { $Mods = "$(Split-Path $own)\mods" }
+  Say "VISE is in $own, so that is the launcher's own folder. Its mods folder is $Mods"
+}
 $parent = Split-Path $Mods
-if (-not $Launcher -and $parent) { foreach ($exe in 'vodka.exe', 'larp.exe', 'bin\larp.exe') { if (-not $Launcher -and (Test-File "$parent\$exe")) { $Launcher = Get-Launcher "$parent\$exe" } } }
+if (-not $Launcher -and $parent) { foreach ($exe in $Programs + 'bin\larp.exe') { if (-not $Launcher -and (Test-File "$parent\$exe")) { $Launcher = Get-Launcher "$parent\$exe" } } }
 if (-not (Test-Dir $Mods)) {
   if ($Uninstall -or -not (Test-Dir $parent)) { Stop-Here "there is no folder $Mods" }
   if (-not $Launcher -and -not (Confirm-It "There is no folder $Mods. Make it?")) { Stop-Here 'nothing was changed.' }
@@ -229,26 +267,57 @@ foreach ($path in @($Plugin) + @($PluginsDir | Where-Object { $_ } | ForEach-Obj
 
 # ---- can it run here? ------------------------------------------------------------------------------------------------
 
-$viseHook = $false  # does VISE bring the ViceHook.dll that the plugin needs?
+$viseHook = $false   # does VISE bring a ViceHook.dll that the plugin can use?
+$viseKnown = $false  # is VISE new enough to run beside ViceHook?
 if ($ViseDir) {
   $have = Get-ViseVersion $ViseDir
   if (-not $Force -and $have -and $have -lt [version]$ViseVersion) { Stop-Here "VISE $have is in $ViseDir. This mod needs VISE $ViseVersion or newer. Update VISE first. Nothing was changed." }
   $viseHook = Test-ViseHook "$ViseDir\ViceHook.dll"
+  $viseKnown = $have -and $have -ge [version]$ViseVersion
   Say ''; Say "$(if ($have) { "VISE $have" } else { 'VISE' }) is in this launcher too. The mod works with it."
   if (-not $have) { Say "Its version could not be read. If it is older than $ViseVersion, update it." }
 }
 if ($Launcher -and ((Test-File "$($Launcher.Folder)\larp_hal.dll") -or (Test-File "$($Launcher.Folder)\bin\larp_hal.dll"))) {
   Say ''; Say 'This LMB is version 0.9 or newer. An earlier version of this mod was tested with LMB 0.9.0.'
 }
-$hasHook = Test-File "$Mods\ViceHook.dll"
-$needHook = -not $hasHook -and -not $viseHook
-if ($hasHook -and (Test-ViseHook "$Mods\ViceHook.dll")) {
-  if (-not $ViseDir -and -not $Force) { Stop-Here "The ViceHook.dll in $Mods belongs to VISE, but VISE itself is not here. Install VISE again, or delete that file and run this again to get the real ViceHook. Nothing was changed." }
-} elseif ($hasHook) {
-  $info = (Get-Item -LiteralPath "$Mods\ViceHook.dll").VersionInfo; $have = $null
-  if (-not ($info.ProductName -eq 'ViceHook' -and [version]::TryParse("$($info.FileVersion)", [ref]$have) -and $have -ge [version]$HookMinimum)) {
-    Say ''; Say "The ViceHook.dll in $Mods is $(if ($have) { "version $have" } else { 'not an official build' }). This mod is made for ViceHook $HookMinimum or newer: https://github.com/0x000NULL/vicehook/releases"
-    if (-not (Confirm-It 'Go on anyway?' $false)) { Stop-Here 'update ViceHook first. Nothing was changed.' }
+
+# ViceHook: a missing one can be downloaded. If an older one is there, the player chooses: the newest, or the one that is there.
+$hookFile = "$Mods\ViceHook.dll"
+$hasHook = Test-File $hookFile
+$isVises = $hasHook -and (Test-ViseHook $hookFile)  # VISE's own ViceHook.dll, not the real one
+$hookNow = if ($hasHook -and -not $isVises) { Get-HookVersion $hookFile }  # the version of the real one, if it is an official build
+$question = $null; $usual = $true; $newest = $null  # what to ask, the answer Enter gives, and the newest version
+$size = 'about 25 MB from github.com/0x000NULL'
+if (-not $hasHook) {
+  if ($viseHook -and -not $viseKnown) { Say "ViceHook is not added beside it, because a VISE older than $ViseVersion and ViceHook can crash the game together." }
+  else {
+    # VISE's installer may have put the real one aside. VISE's own file has the same name, so without this it looks as if it is there
+    $aside = @($ViseDir, $parent, "$parent\bin") | Where-Object { $_ } | ForEach-Object { "$_\mods_disabled_external\ViceHook.dll" } |
+      Where-Object { (Test-File $_) -and -not (Test-ViseHook $_) } | Select-Object -First 1
+    Say ''
+    if ($aside) {
+      $old = Get-HookVersion $aside
+      Say "The real ViceHook$(if ($old) { " ($old)" }) is not in $Mods any more. VISE's installer has put it aside, in $(Split-Path $aside)."
+    } else { Say "The real ViceHook is not in $Mods." }
+    if ($viseHook) {
+      Say "The ViceHook.dll in $ViseDir is VISE's own, which is another file with the same name."
+      Say 'The mod works with that one too. With the real one, it also keeps working if you take VISE out later.'
+    } else { Say 'This mod needs it (or VISE) to run.' }
+    $question = "Download the newest ViceHook ($size) and install it?"
+  }
+} elseif ($isVises) {
+  # never replaced: VISE may be somewhere this did not look, and needs it
+  if (-not $ViseDir -and -not $Force) { Stop-Here "The ViceHook.dll in $Mods belongs to VISE, but VISE itself was not found. If this is not your launcher's mods folder, run this again and give that one. If VISE is gone, delete that file and run this again to get the real ViceHook. Nothing was changed." }
+} else {
+  Say ''; Say 'Looking up the newest ViceHook on GitHub...'
+  try { $newest = Get-NewestVersion } catch { Say "That did not work: $(Get-Why $_). The ViceHook you have stays." }
+  if ($newest -and $hookNow -and $hookNow -ge $newest) { Say "ViceHook $hookNow is installed. There is no newer one." }
+  elseif ($newest -and $hookNow) {
+    Say "ViceHook $hookNow is installed. The newest is $newest."
+    $question = "Update to $newest ($size)? No keeps $hookNow."
+  } elseif ($newest) {
+    Say "The ViceHook.dll in $Mods is not an official build. Another mod may have put it there and need it. The newest official one is $newest."
+    $question = "Replace it with $newest ($size)? No keeps the one you have."; $usual = $false
   }
 }
 
@@ -257,21 +326,39 @@ if ($hasHook -and (Test-ViseHook "$Mods\ViceHook.dll")) {
 $Work = Join-Path ([IO.Path]::GetTempPath()) ("$Name-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $Work | Out-Null
 try {
-  if ($needHook) {
-    Say ''; Say "ViceHook is not installed in $Mods. This mod needs it (or VISE) to run."
-    if (-not (Confirm-It "Download ViceHook $HookVersion from GitHub (github.com/0x000NULL, 18 MB) and install it?")) { Stop-Here 'nothing was changed. README.md says how to install ViceHook by hand.' }
-    Get-Download $HookZip "$Work\hook.zip"
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip = [IO.Compression.ZipFile]::OpenRead("$Work\hook.zip")
-    try {
-      $entry = $zip.Entries | Where-Object { $_.FullName.Replace('\', '/') -eq 'bin/ViceHook.dll' } | Select-Object -First 1
-      if (-not $entry) { Stop-Here "ViceHook.dll is not in ViceHook's download. Nothing was installed." }
-      [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, "$Work\ViceHook.dll", $true)
-    } finally { $zip.Dispose() }
+  $got = $false; $kept = $false  # was the newest ViceHook downloaded, or did the player say to keep the one there is?
+  if ($question) {
+    if (Confirm-It $question $usual) {
+      try {
+        if (-not $newest) { $newest = Get-NewestVersion }
+        Get-Hook $newest $Work; $got = $true
+      } catch {
+        $why = "ViceHook could not be downloaded: $(Get-Why $_)."
+        if ($hasHook) { Say "$why The one you have stays." }
+        elseif ($viseHook) { Say "$why The mod is installed without it." }
+        else { Stop-Here "$why Nothing was installed." }
+      }
+    } elseif ($hasHook) { $kept = $true; Say "Kept the ViceHook you have$(if ($hookNow) { " ($hookNow)" })." }
+    elseif (-not $viseHook) { Stop-Here 'nothing was changed. README.md says how to install ViceHook by hand.' }
+  }
+  if ($hasHook -and -not $isVises -and -not $got -and -not ($hookNow -and $hookNow -ge [version]$HookMinimum)) {
+    Say ''; Say "The ViceHook.dll in $Mods is $(if ($hookNow) { "version $hookNow" } else { 'not an official build' }). This mod is made for ViceHook $HookMinimum or newer, so it may not work with this one."
+    if (-not $kept -and -not (Confirm-It 'Go on anyway?' $false)) { Stop-Here 'update ViceHook first. Nothing was changed.' }
   }
   Say ''
   New-Item -ItemType Directory -Force -Path $Mods | Out-Null
-  if ($needHook) { Copy-Item -LiteralPath "$Work\ViceHook.dll" -Destination $Mods; Say "Added ViceHook.dll to $Mods" }
+  if ($got) {
+    if ($hasHook -and -not $hookNow) {  # it can't be downloaded again, so a copy is kept where ViceHook's own installer puts them too
+      $copy = "$parent\ViceHook-backup\ViceHook-$((Get-Sha $hookFile).Substring(0, 8)).dll"
+      New-Item -ItemType Directory -Force -Path (Split-Path $copy) | Out-Null
+      Copy-Item -LiteralPath $hookFile -Destination $copy -Force; Say "Kept a copy of the old ViceHook.dll: $copy"
+    }
+    try { Copy-Item -LiteralPath "$Work\ViceHook.dll" -Destination $hookFile -Force }
+    catch { Stop-Here "ViceHook.dll could not be put in $Mods`: $(Get-Why $_). Close the game and your launcher and try again. The mod was not installed." }
+    if (-not (Test-File $hookFile) -or (Get-Sha $hookFile) -ne (Get-Sha "$Work\ViceHook.dll")) { Stop-Here 'ViceHook.dll was not copied right. A virus scanner may have stopped it.' }
+    Say $(if ($hookNow) { "Updated ViceHook.dll in $Mods from $hookNow to $newest" } else { "Added ViceHook.dll $newest to $Mods" })
+    if ($hasHook -and (Test-File "$Mods\ViceMenu.asi")) { Say "ViceHook's menu (ViceMenu.asi) was not updated. To have both from the same release, run ViceHook's own installer." }
+  }
   foreach ($dir in @($Mods) + @($PluginsDir | Where-Object { $_ })) {
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item -LiteralPath "$Here\crumple.asi" -Destination $dir -Force; Say "Added crumple.asi to $dir"
@@ -283,6 +370,7 @@ try {
 Say ''
 Say 'Installed. In the game: any mod shop > Bodywork > Durability.'
 if (-not $PluginsDir) { Say "The launcher's program was not found, so VISE's copy was left out. If you install VISE later, run this installer again." }
-elseif ($ViseDir -and -not $hasHook -and -not $needHook) { Say 'The mod runs on VISE here. If you take VISE out later, run this installer again: it then needs ViceHook.' }
 elseif (-not $ViseDir) { Say 'You can install VISE later too: its copy of the mod is already in place.' }
+elseif ((Test-File "$Mods\ViceHook.dll") -and -not (Test-ViseHook "$Mods\ViceHook.dll")) { Say "You can take VISE out later too. If VISE's installer has moved your mods or ViceHook by then, run this installer again." }
+else { Say 'The mod runs on VISE here. If you take VISE out later, run this installer again: it then needs ViceHook.' }
 Say "If the tab is missing, a message in the game says so, and $(if ($ViseDir) { "vise.log in $ViseDir or " })ViceHook.log in the mods folder says more (lines with ""durability"")."

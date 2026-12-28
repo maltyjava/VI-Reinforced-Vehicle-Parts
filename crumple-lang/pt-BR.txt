@@ -1,0 +1,83 @@
+# VI - Reinforced Vehicle Parts: Portuguese, Brazil (Português do Brasil)
+# Not checked by a native speaker yet. To correct something, change this file on GitHub and open a pull request.
+#
+# These texts are built into crumple.asi. To try a change in the game first, put this file in a folder crumple-lang beside
+# crumple.asi: the texts in it then replace the built-in ones. Save it as UTF-8 and start the game again.
+#  - Change only what is after the = sign. The line with # above each one is the English text.
+#  - A text can have 240 bytes at most. Of the letters, ã and ç count as two.
+#  - A line you leave out, or leave empty after the = sign, keeps the built-in text.
+#  - {log} becomes the name of the log file.
+# For another language, copy this file and name it by the language's code (nl.txt, or es-MX.txt for one country).
+
+# ---- the tab and its lists ----
+
+# Durability
+durability_tab = Resistência
+# Front Bumper
+durability_tab_bumper_f = Para-choque dianteiro
+# Rear Bumper
+durability_tab_bumper_r = Para-choque traseiro
+# Panels
+durability_tab_sides = Painéis laterais
+# Bulletproof Windows
+durability_tab_windows = Vidros à prova de balas
+# Bulletproof Tyres
+durability_tab_tyres = Pneus à prova de balas
+# Reinforced Chassis
+durability_tab_armour = Chassi reforçado
+
+# ---- the reinforced parts ----
+
+# Reinforced Front Bumper
+durability_bumper_f = Para-choque dianteiro reforçado
+# Stronger metal in the front third of the car. Less crumpling and wheel bending in front-end crashes.
+durability_bumper_f_desc = Metal mais resistente no terço dianteiro do carro. A carroceria e as rodas se deformam menos em batidas frontais.
+# Reinforced Rear Bumper
+durability_bumper_r = Para-choque traseiro reforçado
+# Stronger metal in the rear third of the car. Less crumpling and wheel bending in rear-end crashes.
+durability_bumper_r_desc = Metal mais resistente no terço traseiro do carro. A carroceria e as rodas se deformam menos em batidas traseiras.
+# Reinforced Panels
+durability_sides = Painéis laterais reforçados
+# Stronger metal along both sides, around the doors. Less crumpling in side impacts.
+durability_sides_desc = Metal mais resistente nos dois lados, em volta das portas. A carroceria se deforma menos em batidas laterais.
+
+# ---- the braced parts: the same places, stronger again ----
+
+# Braced Front Bumper
+durability_braced_f = Para-choque dianteiro ultrarreforçado
+# Braced metal in the front third of the car. Far less crumpling and wheel bending in front-end crashes.
+durability_braced_f_desc = Metal ultrarreforçado no terço dianteiro do carro. A carroceria e as rodas se deformam muito menos em batidas frontais.
+# Braced Rear Bumper
+durability_braced_r = Para-choque traseiro ultrarreforçado
+# Braced metal in the rear third of the car. Far less crumpling and wheel bending in rear-end crashes.
+durability_braced_r_desc = Metal ultrarreforçado no terço traseiro do carro. A carroceria e as rodas se deformam muito menos em batidas traseiras.
+# Braced Panels
+durability_braced_s = Painéis laterais ultrarreforçados
+# Braced metal along both sides, around the doors. Far less crumpling in side impacts.
+durability_braced_s_desc = Metal ultrarreforçado nos dois lados, em volta das portas. A carroceria se deforma muito menos em batidas laterais.
+
+# ---- windows, tyres and chassis ----
+
+# Bulletproof Windows
+durability_glass = Vidros à prova de balas
+# Bulletproof glass. Gunfire does little or no damage to the windows, and they stay whole in crashes.
+durability_glass_desc = Vidro à prova de balas. Os tiros causam pouco ou nenhum dano aos vidros, que continuam inteiros nas batidas.
+# Bulletproof Tyres
+durability_tyres = Pneus à prova de balas
+# Bulletproof tyres. Gunfire does little or no damage to the tyres.
+durability_tyres_desc = Pneus à prova de balas. Os tiros causam pouco ou nenhum dano aos pneus.
+# Reinforced Chassis
+durability_armour = Chassi reforçado
+# Much less engine damage in crashes. Also protects the body, engine and fuel tank from gunfire. Doesn't reduce crumpling.
+durability_armour_desc = O motor sofre muito menos dano em batidas. Também protege a carroceria, o motor e o tanque de combustível contra tiros. Não reduz a deformação.
+
+# ---- messages on the screen ----
+
+# Some of the Durability parts could not be added. {log} says more.
+message_parts_missing = Não foi possível adicionar algumas peças de Resistência. Mais detalhes em {log}.
+# The Durability tab is not complete. {log} says more.
+message_tab_incomplete = A aba Resistência está incompleta. Mais detalhes em {log}.
+# VISE needs its own copy of this mod. Close the game and run the mod's installer again.
+message_not_in_vise = O VISE precisa da própria cópia deste mod. Feche o jogo e execute o instalador do mod de novo.
+# ViceHook is missing or too old, so this mod does nothing. This can happen after VISE is removed. Close the game and run the mod's installer again.
+message_no_vicehook = O ViceHook está faltando ou é antigo demais, então este mod não faz nada. Isso pode acontecer depois de remover o VISE. Feche o jogo e execute o instalador do mod de novo.

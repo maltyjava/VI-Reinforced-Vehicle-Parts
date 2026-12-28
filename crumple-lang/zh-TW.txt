@@ -1,0 +1,86 @@
+# VI - Reinforced Vehicle Parts: Chinese, Traditional (繁體中文)
+# Not checked by a native speaker yet. To correct something, change this file on GitHub and open a pull request.
+#
+# These texts are built into crumple.asi. To try a change in the game first, put this file in a folder crumple-lang beside
+# crumple.asi: the texts in it then replace the built-in ones. Save it as UTF-8 and start the game again.
+#  - Change only what is after the = sign. The line with # above each one is the English text.
+#  - A text can have 240 bytes at most. Of the letters, all Chinese ones count as three.
+#  - A line you leave out, or leave empty after the = sign, keeps the built-in text.
+#  - {log} becomes the name of the log file.
+# For another language, copy this file and name it by the language's code (nl.txt, or es-MX.txt for one country).
+#
+# The game may not have these letters when it is in another language itself. So a player with Windows in this language still gets
+# English, until this file is in that folder or a file language.txt there says zh-TW.
+
+# ---- the tab and its lists ----
+
+# Durability
+durability_tab = 耐久性
+# Front Bumper
+durability_tab_bumper_f = 前保險桿
+# Rear Bumper
+durability_tab_bumper_r = 後保險桿
+# Panels
+durability_tab_sides = 車身側板
+# Bulletproof Windows
+durability_tab_windows = 防彈車窗
+# Bulletproof Tyres
+durability_tab_tyres = 防彈輪胎
+# Reinforced Chassis
+durability_tab_armour = 強化底盤
+
+# ---- the reinforced parts ----
+
+# Reinforced Front Bumper
+durability_bumper_f = 強化前保險桿
+# Stronger metal in the front third of the car. Less crumpling and wheel bending in front-end crashes.
+durability_bumper_f_desc = 強化車身前部三分之一的金屬。正面碰撞時，車身變形和車輪彎曲更少。
+# Reinforced Rear Bumper
+durability_bumper_r = 強化後保險桿
+# Stronger metal in the rear third of the car. Less crumpling and wheel bending in rear-end crashes.
+durability_bumper_r_desc = 強化車身後部三分之一的金屬。後部碰撞時，車身變形和車輪彎曲更少。
+# Reinforced Panels
+durability_sides = 強化車身側板
+# Stronger metal along both sides, around the doors. Less crumpling in side impacts.
+durability_sides_desc = 強化車身兩側車門周圍的金屬。側面碰撞時，車身變形更少。
+
+# ---- the braced parts: the same places, stronger again ----
+
+# Braced Front Bumper
+durability_braced_f = 超強化前保險桿
+# Braced metal in the front third of the car. Far less crumpling and wheel bending in front-end crashes.
+durability_braced_f_desc = 進一步強化車身前部三分之一的金屬。正面碰撞時，車身變形和車輪彎曲大幅減少。
+# Braced Rear Bumper
+durability_braced_r = 超強化後保險桿
+# Braced metal in the rear third of the car. Far less crumpling and wheel bending in rear-end crashes.
+durability_braced_r_desc = 進一步強化車身後部三分之一的金屬。後部碰撞時，車身變形和車輪彎曲大幅減少。
+# Braced Panels
+durability_braced_s = 超強化車身側板
+# Braced metal along both sides, around the doors. Far less crumpling in side impacts.
+durability_braced_s_desc = 進一步強化車身兩側車門周圍的金屬。側面碰撞時，車身變形大幅減少。
+
+# ---- windows, tyres and chassis ----
+
+# Bulletproof Windows
+durability_glass = 防彈車窗
+# Bulletproof glass. Gunfire does little or no damage to the windows, and they stay whole in crashes.
+durability_glass_desc = 防彈玻璃。槍擊幾乎不會或完全不會損壞車窗，碰撞時車窗也不會碎裂。
+# Bulletproof Tyres
+durability_tyres = 防彈輪胎
+# Bulletproof tyres. Gunfire does little or no damage to the tyres.
+durability_tyres_desc = 防彈輪胎。槍擊幾乎不會或完全不會損壞輪胎。
+# Reinforced Chassis
+durability_armour = 強化底盤
+# Much less engine damage in crashes. Also protects the body, engine and fuel tank from gunfire. Doesn't reduce crumpling.
+durability_armour_desc = 大幅減少碰撞時的引擎損傷，並保護車身、引擎和油箱免受槍擊。不會減少車身變形。
+
+# ---- messages on the screen ----
+
+# Some of the Durability parts could not be added. {log} says more.
+message_parts_missing = 部分耐久性零件無法加入。詳情請查看 {log}。
+# The Durability tab is not complete. {log} says more.
+message_tab_incomplete = 「耐久性」分頁不完整。詳情請查看 {log}。
+# VISE needs its own copy of this mod. Close the game and run the mod's installer again.
+message_not_in_vise = VISE 需要單獨一份本模組的副本。請關閉遊戲，然後重新執行模組安裝程式。
+# ViceHook is missing or too old, so this mod does nothing. This can happen after VISE is removed. Close the game and run the mod's installer again.
+message_no_vicehook = 缺少 ViceHook 或其版本過舊，因此本模組不會運作。移除 VISE 後可能會出現這種情況。請關閉遊戲，然後重新執行模組安裝程式。

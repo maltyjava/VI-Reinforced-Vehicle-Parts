@@ -7,7 +7,7 @@
  *    bend (rva 10720B0). Strength only makes a block stiffer, so on many cars the dent stays as big. Here the game does its
  *    own step first, and then, only for blocks stronger than normal, part of what that step added is taken back: half in
  *    reinforced metal, three quarters in braced metal. Nothing is repaired: a bend that is there stays.
- * 3. The names of the tab and the parts.
+ * 3. The names of the tab and the parts, in the player's language (lang.h).
  * 4. Bulletproof windows stay whole in crashes and keep people in the car (glass.h). */
 #include <math.h>
 #include <stdint.h>
@@ -19,7 +19,7 @@
 #include "tables.h"
 #include "parts.h"
 
-#define VERSION "0.12.4"
+#define VERSION "0.13.3"
 #define STEP_RVA 0x10720B0u
 #define FIX_RVA 0x4E95360u   /* turns the references of a file that was read into addresses, in place */
 #define COPY_RVA 0x1B164C0u  /* the same for a file with another layout: reads it into new memory */
@@ -147,7 +147,9 @@ static int hookOne(char* game, uint32_t rva, const void* detour, void* original,
 #include "glass.h"
 
 /* ---- the names of the Durability tab and its parts ------------------------------------------------------------------- */
-static const struct { const char *label, *text; } TEXTS[] = {
+/* The label is also the text's name in a language file, so it can't change without changing crumple-lang too. */
+typedef struct { const char *label, *text; } Text;
+static const Text TEXTS[] = {
     {"durability_tab", "Durability"},
     {"durability_tab_bumper_f", "Front Bumper"},
     {"durability_tab_bumper_r", "Rear Bumper"},
@@ -175,6 +177,15 @@ static const struct { const char *label, *text; } TEXTS[] = {
     {"durability_armour_desc", "Much less engine damage in crashes. Also protects the body, engine and fuel tank from gunfire. Doesn't reduce crumpling."},
 };
 enum { TEXT_COUNT = sizeof TEXTS / sizeof *TEXTS };
+/* what the mod says on the screen itself; {log} becomes the name of the log */
+enum { PARTS_MISSING, TAB_INCOMPLETE, NOT_IN_VISE, NO_VICEHOOK, MESSAGE_COUNT };
+static const Text MESSAGES[MESSAGE_COUNT] = {
+    [PARTS_MISSING] = {"message_parts_missing", "Some of the Durability parts could not be added. {log} says more."},
+    [TAB_INCOMPLETE] = {"message_tab_incomplete", "The Durability tab is not complete. {log} says more."},
+    [NOT_IN_VISE] = {"message_not_in_vise", "VISE needs its own copy of this mod. Close the game and run the mod's installer again."},
+    [NO_VICEHOOK] = {"message_no_vicehook", "ViceHook is missing or too old, so this mod does nothing. This can happen after VISE is removed. Close the game and run the mod's installer again."},
+};
+#include "lang.h"
 
 /* Names without ViceHook. LMB 0.9 starts the game's text lookup with a jump to code of its own, and then ViceHook does not
  * know the function and sets no texts. Everything else about it is as before, so this plugin can answer for its own labels. */
@@ -216,9 +227,9 @@ static int hookNames(char* game) {
     if (g_kind == VISES ? memcmp(have, TEXT_BYTES, sizeof have) != 0 : !jumpedOver(have, sizeof have)) return 0;
     for (int i = 0; i < 16; i++) calls[i] = (const void*)(uintptr_t)(i == 1 ? entryText : entryNo);
     for (int i = 0; i < TEXT_COUNT; i++) {
-        const size_t n = strlen(TEXTS[i].text) + 1;
+        const size_t n = strlen(textOf(i)) + 1;
         char* text = g_entries[i].text ? NULL : HeapAlloc(GetProcessHeap(), 0, n);  /* never freed: the game may still show it after a reload */
-        if (text) { memcpy(text, TEXTS[i].text, n); g_entries[i].text = text; }
+        if (text) { memcpy(text, textOf(i), n); g_entries[i].text = text; }
         if (!g_entries[i].text) return 0;
         g_entries[i].calls = calls;
         g_labels[i] = hashOf(TEXTS[i].label);
@@ -250,11 +261,11 @@ static int giveNamesVise(int* given) {
     int failed = 0;
     for (int i = 0; i < TEXT_COUNT; i++) {
         const uint32_t label = hashOf(TEXTS[i].label);
-        if ((g_ownNames || ours[i]) && gameReads(label, TEXTS[i].text)) continue;
+        if ((g_ownNames || ours[i]) && gameReads(label, textOf(i))) continue;
         if (g_ownNames) { failed++; continue; }
-        const vise_status_t st = viseText(label, TEXTS[i].text);
+        const vise_status_t st = viseText(label, textOf(i));
         if (st == VISE_OK) ours[i] = 1;
-        if (st == VISE_OK && gameReads(label, TEXTS[i].text)) ++*given;
+        if (st == VISE_OK && gameReads(label, textOf(i))) ++*given;
         else { failed++; g_textStatus = st; }
     }
     return failed;
@@ -268,9 +279,9 @@ static int giveNames(int* given) {
     for (int i = 0; i < TEXT_COUNT; i++) {
         const uint32_t label = hashOf(TEXTS[i].label);
         now[0] = 0;
-        if (textLabelGet(label, now, (int)sizeof now) > 0 && !strcmp(now, TEXTS[i].text)) continue;
+        if (textLabelGet(label, now, (int)sizeof now) > 0 && !strcmp(now, textOf(i))) continue;
         if (g_ownNames) { failed++; continue; }              /* the game doesn't read ours */
-        if (textLabelSet(label, TEXTS[i].text)) ++*given; else failed++;
+        if (textLabelSet(label, textOf(i))) ++*given; else failed++;
     }
     return failed;
 }
@@ -383,9 +394,30 @@ static void tryStart(void) {
     }
     ReleaseSRWLockExclusive(&g_door);
 }
+/* Without ViceHook nothing can be shown in the game or written in a log, so this is a window of Windows. One is enough when more
+ * than one copy of the plugin was loaded. */
+static DWORD WINAPI warnThread(LPVOID self) {
+    char name[64], text[256]; wchar_t wide[256];
+    snprintf(name, sizeof name, "%s-told", chargeName());
+    HANDLE told = CreateEventA(NULL, TRUE, FALSE, name);
+    if (told && GetLastError() != ERROR_ALREADY_EXISTS) {
+        messageOf(NO_VICEHOOK, text, sizeof text);
+        if (MultiByteToWideChar(CP_UTF8, 0, text, -1, wide, sizeof wide / sizeof *wide))
+            MessageBoxW(NULL, wide, L"VI - Reinforced Vehicle Parts", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+    }
+    else if (told) CloseHandle(told);                        /* the copy that tells keeps its own open, so it is told once */
+    FreeLibraryAndExitThread((HMODULE)self, 0);
+}
+/* VISE's ViceHook.dll does nothing without VISE */
+static int hasHost(void) { return g_kind == REAL || (g_kind == VISES && GetModuleHandleW(L"vise_core.dll")); }
 static DWORD WINAPI waitForViceHook(LPVOID self) {
     const ULONGLONG start = GetTickCount64();
-    while (!g_kind && !g_stopped && GetTickCount64() - start < 120000) { Sleep(5); tryStart(); }
+    int warned = 0;
+    while (!hasHost() && !g_stopped && GetTickCount64() - start < 120000) {
+        Sleep(5);
+        tryStart();
+        if (!warned && !hasHost() && !g_stopped && GetTickCount64() - start >= 60000) { warned = 1; startThread(warnThread); }
+    }
     if (!g_kind) say("durability: ViceHook was not loaded or is too old, so this mod does nothing. Run its installer again");  /* in vise.log, if at all */
     FreeLibraryAndExitThread((HMODULE)self, 0);
 }
@@ -431,14 +463,14 @@ static int tell(const char* text) {
     static int asked;
     if (hudHint("Reinforced Vehicle Parts", text, 20.0f)) return 1;
     if (++asked < 3) return 0;                               /* the game's own message box may not be there yet */
-    char line[200];
+    char line[300];
     snprintf(line, sizeof line, "Reinforced Vehicle Parts: %s", text);
     showNotification(line);                                  /* in some launchers it never is: then ViceHook's own message */
     return 1;
 }
 /* says once in the log, and if something is missing also on the screen, how it went; 0 while the game can't say */
 static int report(void) {
-    static char problem[160];
+    static char problem[256];
     static int told;
     if (!told) {
         const int lists = listsInShop();
@@ -446,12 +478,12 @@ static int report(void) {
         const int seen = __builtin_popcount((unsigned)(g_added | g_there));
         if (lists < 0 && g_kind != VISES) return 0;          /* VISE's ViceHook can't look in the shop: then what the game has read counts */
         told = 1;
-        if (g_failed) { say("durability: NOT COMPLETE, these lists were not as expected: %s", filesIn(g_failed, files, sizeof files)); snprintf(problem, sizeof problem, "Some of the Durability parts could not be added. %s says more.", logName()); }
+        if (g_failed) { say("durability: NOT COMPLETE, these lists were not as expected: %s", filesIn(g_failed, files, sizeof files)); messageOf(PARTS_MISSING, problem, sizeof problem); }
         if (g_there) say("durability: %s had the rows already: files of an older version of this mod are still in the mods folder. They are not needed any more", filesIn(g_there, files, sizeof files));
         if (lists == TABS) say("durability: the car shop has all six lists");
         else if (lists < 0 && seen == TABS) say("durability: the game has read all six lists with the mod's rows");
-        else if (lists < 0) { say("durability: the game has read %d of the six lists with the mod's rows", seen); snprintf(problem, sizeof problem, "The Durability tab is not complete. %s says more.", logName()); }
-        else { say("durability: the car shop has %d of the six lists", lists); snprintf(problem, sizeof problem, "The Durability tab is not complete. %s says more.", logName()); }
+        else if (lists < 0) { say("durability: the game has read %d of the six lists with the mod's rows", seen); messageOf(TAB_INCOMPLETE, problem, sizeof problem); }
+        else { say("durability: the car shop has %d of the six lists", lists); messageOf(TAB_INCOMPLETE, problem, sizeof problem); }
     }
     return !problem[0] || tell(problem);
 }
@@ -464,7 +496,9 @@ static void standBy(void) {
             if (other) { CloseHandle(other); waited = 90; }
             else {
                 if (waited == 60) say("durability: VISE runs in this launcher, but this mod is not in VISE's plugins folder, so it does nothing");
-                if (tell("VISE needs its own copy of this mod. Close the game and run the mod's installer again.")) waited = 90;
+                char text[256];
+                messageOf(NOT_IN_VISE, text, sizeof text);
+                if (tell(text)) waited = 90;
             }
         }
         scriptWait(waited < 90 ? 1000 : 60000);
@@ -504,7 +538,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_module = module;
         tryStart();
-        if (!g_kind) startThread(waitForViceHook);           /* it comes later */
+        if (!hasHost()) startThread(waitForViceHook);        /* it comes later, or not at all */
     }
     else if (reason == DLL_PROCESS_DETACH && !reserved) {    /* not when the game closes: ViceHook may be gone already */
         if (g_kind && !g_stopped) scriptUnregister(module);
